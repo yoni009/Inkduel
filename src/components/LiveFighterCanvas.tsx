@@ -102,6 +102,7 @@ export function createPreviewFighter(
     wasFootGroundedL: true,
     wasFootGroundedR: true,
     smearTrail: [],
+    offhandSmearTrail: [],
     afterimages: [],
     lastHitFrame: -1,
     cosmetics: cosmetics ? { ...cosmetics } : { ...DEFAULT_COSMETIC_LOADOUT },

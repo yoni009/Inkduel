@@ -7,6 +7,16 @@ import { MangaInkRenderer } from './renderer';
 import { getFighterProfile } from './roster';
 import { getStageById } from './stages';
 import {
+  spawnCardShard,
+  spawnDistortionRing,
+  spawnDustCloud,
+  spawnFlamePlume,
+  spawnGroundCracks,
+  spawnMuzzleFlash,
+  spawnSlashArc,
+  spawnSpeedStreaks,
+} from './vfx';
+import {
   AABB,
   AIDifficulty,
   ALL_JOINTS,
@@ -82,7 +92,7 @@ function getFighterLabel(id: FighterId, customSpec?: CustomFighterSpec | null): 
     case 'ignis':
       return 'Ignis';
     case 'caliber':
-      return 'Caliber';
+      return 'Crossfire';
     case 'sledge':
       return 'Sledge';
     case 'custom':
@@ -172,6 +182,7 @@ function createFighter(slot: 1 | 2, id: FighterId, x: number, customSpec?: Custo
     wasFootGroundedL: true,
     wasFootGroundedR: true,
     smearTrail: [],
+    offhandSmearTrail: [],
     afterimages: [],
     lastHitFrame: -1,
   };
@@ -198,6 +209,7 @@ export class InkDuelGameEngine {
   private camera: CameraState = { x: 0, y: -90, zoom: 1.0, shakeX: 0, shakeY: 0, shakeMag: 0 };
   private hurtboxes: [AABB[], AABB[]] = [[], []];
   private hitboxes: [AABB | null, AABB | null] = [null, null];
+  private secondaryHitboxes: [AABB[], AABB[]] = [[], []];
 
   private nextAttackId = 10;
   private totalFrames = 0;
@@ -460,6 +472,8 @@ export class InkDuelGameEngine {
       f.comboDamage = 0;
       f.pendingLaunch = null;
       f.wasLaunched = false;
+      f.smearTrail = [];
+      f.offhandSmearTrail = [];
       f.afterimages = [];
     }
     this.particles = [];
@@ -662,7 +676,7 @@ export class InkDuelGameEngine {
         f.stateFrame % 2 === 1;
       if (
         isDashAfterimage ||
-        (f.state === 'ATTACK_SUPER' && (f.id === 'kuroblade' || f.id === 'onikaze' || f.id === 'ignis' || f.id === 'kard') && move)
+        (f.state === 'ATTACK_SUPER' && move)
       ) {
         const phase = move ? getMovePhase(move, f.stateFrame) : 'ACTIVE';
         if (isDashAfterimage || (phase === 'ACTIVE' && f.stateFrame % 2 === 0)) {
@@ -681,7 +695,16 @@ export class InkDuelGameEngine {
         }
       }
 
-      // Record smear trail during ACTIVE phase of attacks
+      // Support multi-hit super / barrage attacks by clearing hit-lock on configured active frames
+      if (isAttackState(f.state) && move?.multiHitFrames && move.multiHitFrames.length > 0) {
+        const relActive = f.stateFrame - move.startupFrames;
+        if (relActive > 0 && move.multiHitFrames.includes(relActive)) {
+          const opponent = this.fighters[f.slot === 1 ? 1 : 0];
+          opponent.hitByAttackIds.delete(f.attackInstanceId);
+        }
+      }
+
+      // Record smear trail during ACTIVE phase of attacks (main + offhand)
       if (isAttackState(f.state) && move) {
         const phase = getMovePhase(move, f.stateFrame);
         if (phase === 'ACTIVE') {
@@ -701,12 +724,28 @@ export class InkDuelGameEngine {
             baseY = f.joints.lKnee.worldY;
           }
           f.smearTrail.push({ tipX, tipY, baseX, baseY, frame: f.stateFrame });
-          if (f.smearTrail.length > 5) f.smearTrail.shift();
+          if (f.smearTrail.length > 6) f.smearTrail.shift();
+
+          if (f.offhandWeaponBase && f.offhandWeaponTip) {
+            if (!f.offhandSmearTrail) f.offhandSmearTrail = [];
+            f.offhandSmearTrail.push({
+              tipX: f.offhandWeaponTip.x,
+              tipY: f.offhandWeaponTip.y,
+              baseX: f.offhandWeaponBase.x,
+              baseY: f.offhandWeaponBase.y,
+              frame: f.stateFrame,
+            });
+            if (f.offhandSmearTrail.length > 6) f.offhandSmearTrail.shift();
+          } else if (f.offhandSmearTrail && f.offhandSmearTrail.length > 0) {
+            f.offhandSmearTrail.shift();
+          }
         } else {
           if (f.smearTrail.length > 0) f.smearTrail.shift();
+          if (f.offhandSmearTrail && f.offhandSmearTrail.length > 0) f.offhandSmearTrail.shift();
         }
       } else {
         f.smearTrail = [];
+        f.offhandSmearTrail = [];
       }
     }
 
@@ -756,6 +795,7 @@ export class InkDuelGameEngine {
     f.totalStateFrames = move.startupFrames + move.activeFrames + move.recoveryFrames;
     f.attackInstanceId = this.nextAttackId++;
     f.smearTrail = [];
+    f.offhandSmearTrail = [];
     f.isGravityCancel = gravityCancel;
     f.fastFalling = false;
 
@@ -1166,40 +1206,8 @@ export class InkDuelGameEngine {
       if (move) {
         if (f.stateFrame === move.startupFrames) {
           audioEngine.playWhoosh(move.isSuper ? 1.7 : move.isHeavy ? 1.35 : 0.85);
-          if (f.state === 'ATTACK_SUPER') {
-            if (f.id === 'kuroblade' || f.id === 'onikaze' || f.id === 'ignis') {
-              f.vx = f.facing * (move.lungeVelocityX ?? 16.5);
-              this.spawnInkBurst(f.x, f.y - 45, 18, f.id === 'onikaze' ? '#0D0D0F' : '#C8232C', 7.2);
-              this.particles.push({
-                x: f.x + f.facing * 24,
-                y: f.y - 52,
-                vx: f.facing * 4.5,
-                vy: 0,
-                size: 86,
-                life: 16,
-                maxLife: 16,
-                color: '#C8232C',
-                kind: 'shockwave',
-                angle: f.facing === 1 ? 0 : Math.PI,
-              });
-            } else {
-              this.particles.push({
-                x: f.x + f.facing * 32,
-                y: f.y - 54,
-                vx: f.facing * 2.2,
-                vy: 0,
-                size: 118,
-                life: 22,
-                maxLife: 22,
-                color: '#0D0D0F',
-                kind: 'shockwave',
-                angle: f.facing === 1 ? 0 : Math.PI,
-              });
-              this.spawnInkBurst(f.x + f.facing * 42, f.y - 54, 24, '#0D0D0F', 9.0);
-              this.spawnHeavySplatter(f.x + f.facing * 48, f.y - 50, f.facing === 1 ? 0 : Math.PI, '#0D0D0F', move.baseKnockback);
-            }
-          }
         }
+        this.emitAttackPhaseVfx(f, move);
 
         // Ground Pound continuous downward plunge & slam landing
         if (f.state === 'ATTACK_GROUND_POUND') {
@@ -1226,8 +1234,8 @@ export class InkDuelGameEngine {
           f.vx *= 0.86;
         }
 
-        // Maintain crisp dash momentum during Kuroblade / Onikaze / Ignis Super active frames, then brake cleanly
-        if (f.state === 'ATTACK_SUPER' && (f.id === 'kuroblade' || f.id === 'onikaze' || f.id === 'ignis')) {
+        // Maintain crisp dash momentum during Kuroblade / Onikaze / Ignis / Kard Super active frames, then brake cleanly
+        if (f.state === 'ATTACK_SUPER' && (f.id === 'kuroblade' || f.id === 'onikaze' || f.id === 'ignis' || f.id === 'kard')) {
           if (f.stateFrame > move.startupFrames && f.stateFrame < move.startupFrames + move.activeFrames) {
             f.vx = f.facing * Math.max(Math.abs(f.vx) * 0.94, 11.5);
             f.vy = Math.min(f.vy, 0.25);
@@ -1266,7 +1274,11 @@ export class InkDuelGameEngine {
       if (f.grounded && f.state === 'ATTACK_GROUND_POUND' && move && f.stateFrame < move.startupFrames + move.activeFrames) {
         f.stateFrame = move.startupFrames + move.activeFrames;
         this.spawnInkBurst(f.x, f.y, 14, '#0D0D0F', 5.2);
-        this.camera.shakeMag = Math.max(this.camera.shakeMag, 8);
+        spawnGroundCracks(this.particles, f.x, f.y, f.id === 'sledge' || f.id === 'kagero' ? 92 : 66, f.id === 'ignis' ? '#F97316' : '#C8232C');
+        spawnDustCloud(this.particles, f.x, f.y, 1, 6, 1.0);
+        spawnDustCloud(this.particles, f.x, f.y, -1, 6, 1.0);
+        spawnDistortionRing(this.particles, f.x, f.y - 10, 62, '#C8232C', 12);
+        this.camera.shakeMag = Math.max(this.camera.shakeMag, 9.5);
       }
       return;
     }
@@ -1539,7 +1551,7 @@ export class InkDuelGameEngine {
           audioEngine.playSuperFlash();
           this.spawnParryBurst(f.x, f.y - 54, '#C8232C');
           this.enterAttack(f, 'ATTACK_SUPER');
-          if (f.id === 'kuroblade' || f.id === 'onikaze') {
+          if (f.id === 'kuroblade' || f.id === 'onikaze' || f.id === 'kard') {
             f.vx = 0;
           }
           return;
@@ -1910,6 +1922,7 @@ export class InkDuelGameEngine {
       if (f.state === 'KO' || f.state === 'RESPAWN') {
         this.hurtboxes[i] = [];
         this.hitboxes[i] = null;
+        this.secondaryHitboxes[i] = [];
         continue;
       }
 
@@ -1960,6 +1973,7 @@ export class InkDuelGameEngine {
       this.hurtboxes[i] = [headBox, torsoBox, limbBox];
 
       const move = getMoveData(f.id, f.state, f.customSpec?.weaponType);
+      this.secondaryHitboxes[i] = [];
       if (move && getMovePhase(move, f.stateFrame) === 'ACTIVE') {
         let ax = f.x;
         let ay = f.y - 60;
@@ -1984,6 +1998,46 @@ export class InkDuelGameEngine {
           part: 'HITBOX',
           launchAngle: move.launchAngle,
         };
+
+        if (move.hitboxSpan === 'blade_line') {
+          const subR = Math.max(16, Math.round(r * 0.72));
+          for (const tFrac of [0.36, 0.7]) {
+            const sx = f.weaponBase.x + (f.weaponTip.x - f.weaponBase.x) * tFrac;
+            const sy = f.weaponBase.y + (f.weaponTip.y - f.weaponBase.y) * tFrac;
+            this.secondaryHitboxes[i].push({
+              x: sx - subR,
+              y: sy - subR,
+              w: subR * 2,
+              h: subR * 2,
+              part: 'HITBOX',
+              launchAngle: move.launchAngle,
+            });
+          }
+        } else if (move.hitboxSpan === 'dual_hands') {
+          const subR = Math.max(18, Math.round(r * 0.85));
+          const ox = f.offhandWeaponTip ? f.offhandWeaponTip.x : j.lHand.worldX;
+          const oy = f.offhandWeaponTip ? f.offhandWeaponTip.y : j.lHand.worldY;
+          this.secondaryHitboxes[i].push({
+            x: ox - subR,
+            y: oy - subR,
+            w: subR * 2,
+            h: subR * 2,
+            part: 'HITBOX',
+            launchAngle: move.launchAngle,
+          });
+        } else if (move.hitboxSpan === 'aura_ring') {
+          const subR = Math.max(20, Math.round(r * 0.74));
+          for (const side of [-1, 1]) {
+            this.secondaryHitboxes[i].push({
+              x: j.pelvis.worldX + side * r * 0.82 - subR,
+              y: j.pelvis.worldY - 12 - subR,
+              w: subR * 2,
+              h: subR * 2,
+              part: 'HITBOX',
+              launchAngle: move.launchAngle,
+            });
+          }
+        }
       } else {
         this.hitboxes[i] = null;
       }
@@ -1993,9 +2047,22 @@ export class InkDuelGameEngine {
   private resolveCombatCollisions(): void {
     const hb1 = this.hitboxes[0];
     const hb2 = this.hitboxes[1];
+    const boxes1 = hb1 ? [hb1, ...this.secondaryHitboxes[0]] : [];
+    const boxes2 = hb2 ? [hb2, ...this.secondaryHitboxes[1]] : [];
     const [f1, f2] = this.fighters;
 
-    if (hb1 && hb2 && rectsOverlap(hb1, hb2)) {
+    let clashPair: [AABB, AABB] | null = null;
+    for (const a of boxes1) {
+      for (const b of boxes2) {
+        if (rectsOverlap(a, b)) {
+          clashPair = [a, b];
+          break;
+        }
+      }
+      if (clashPair) break;
+    }
+
+    if (clashPair) {
       const m1 = getMoveData(f1.id, f1.state, f1.customSpec?.weaponType);
       const m2 = getMoveData(f2.id, f2.state, f2.customSpec?.weaponType);
       if (
@@ -2009,8 +2076,9 @@ export class InkDuelGameEngine {
         f2.hitByAttackIds.add(f1.attackInstanceId);
         f1.hitByAttackIds.add(f2.attackInstanceId);
 
-        const mx = (hb1.x + hb1.w * 0.5 + hb2.x + hb2.w * 0.5) * 0.5;
-        const my = (hb1.y + hb1.h * 0.5 + hb2.y + hb2.h * 0.5) * 0.5;
+        const [ca, cb] = clashPair;
+        const mx = (ca.x + ca.w * 0.5 + cb.x + cb.w * 0.5) * 0.5;
+        const my = (ca.y + ca.h * 0.5 + cb.y + cb.h * 0.5) * 0.5;
 
         audioEngine.playParryOrClash(true);
         f1.hitstopTimer = 10;
@@ -2024,31 +2092,40 @@ export class InkDuelGameEngine {
       }
     }
 
-    this.checkStrike(f1, f2, hb1, this.hurtboxes[1]);
-    this.checkStrike(f2, f1, hb2, this.hurtboxes[0]);
+    this.checkStrike(f1, f2, boxes1, this.hurtboxes[1]);
+    this.checkStrike(f2, f1, boxes2, this.hurtboxes[0]);
   }
 
   private checkStrike(
     attacker: FighterRuntime,
     defender: FighterRuntime,
-    hitbox: AABB | null,
+    hitboxes: AABB[],
     defenderHurtboxes: AABB[]
   ): void {
-    if (!hitbox) return;
+    if (hitboxes.length === 0) return;
     if (defender.hitByAttackIds.has(attacker.attackInstanceId)) return;
 
     const move = getMoveData(attacker.id, attacker.state, attacker.customSpec?.weaponType);
     if (!move) return;
 
-    const hitTarget = defenderHurtboxes.find((hurt) => rectsOverlap(hitbox, hurt));
-    if (!hitTarget) return;
+    let hitBox: AABB | null = null;
+    let hitTarget: AABB | undefined;
+    for (const box of hitboxes) {
+      const found = defenderHurtboxes.find((hurt) => rectsOverlap(box, hurt));
+      if (found) {
+        hitBox = box;
+        hitTarget = found;
+        break;
+      }
+    }
+    if (!hitBox || !hitTarget) return;
 
     if (hitTarget.invulnerable && !move.isGrab) return;
 
     defender.hitByAttackIds.add(attacker.attackInstanceId);
 
-    const cx = hitbox.x + hitbox.w * 0.5;
-    const cy = hitbox.y + hitbox.h * 0.5;
+    const cx = hitBox.x + hitBox.w * 0.5;
+    const cy = hitBox.y + hitBox.h * 0.5;
 
     // 1. PERFECT PARRY (PARRY_ACTIVE within 5 frames before hitbox connects!)
     if (hitTarget.parry && !move.isGrab) {
@@ -2056,11 +2133,10 @@ export class InkDuelGameEngine {
       defender.parrySuccessTimer = 16;
       defender.invulnTimer = 16;
       defender.superMeter = Math.min(100, defender.superMeter + 18);
-      defender.hitstopTimer = 5; // brief 5-frame parry freeze
+      defender.hitstopTimer = 5;
       defender.state = 'IDLE';
       defender.stateFrame = 0;
 
-      // Leaves attacker in brief recovery lag so defender can counterattack
       attacker.hitstopTimer = 5;
       attacker.hitstunTotal = 22;
       attacker.hitstunTimer = 22;
@@ -2084,7 +2160,6 @@ export class InkDuelGameEngine {
       defender.damagePercent = Math.min(999, defender.damagePercent + chipDamage);
       attacker.superMeter = Math.min(100, attacker.superMeter + move.damage * 0.5);
 
-      // Zero launch knockback (small horizontal slide only)
       defender.vx = attacker.facing * Math.min(3.5, move.baseKnockback * 0.28);
       defender.vy = 0;
       attacker.hitstopTimer = Math.max(3, Math.floor(move.hitstopFrames * 0.6));
@@ -2113,19 +2188,31 @@ export class InkDuelGameEngine {
     // 3. Direct Hit / Grab / Super Connected
     const atkStats = getFighterProfile(attacker.id, attacker.customSpec).stats;
     const defStats = getFighterProfile(defender.id, defender.customSpec).stats;
-    const damageDone = Number((move.damage * (0.94 + (atkStats.strength - 5) * 0.015)).toFixed(1));
+    const relActive = attacker.stateFrame - move.startupFrames;
+    const multiCount = move.multiHitFrames?.length ?? 0;
+    const lastTrigger = multiCount > 0 ? move.multiHitFrames![multiCount - 1] : -1;
+    const isBarrageHit = multiCount > 0 && relActive < lastTrigger;
+    const damageShare =
+      multiCount === 0
+        ? 1
+        : isBarrageHit
+          ? 0.22
+          : Math.max(0.32, 1 - 0.22 * multiCount);
+
+    const damageDone = Number(
+      (move.damage * damageShare * (0.94 + (atkStats.strength - 5) * 0.015)).toFixed(1)
+    );
     const defenseMult = 1 - (defStats.defense - 6) * 0.025;
 
-    audioEngine.playHit(damageDone, move.isHeavy);
+    audioEngine.playHit(damageDone, move.isHeavy && !isBarrageHit);
     defender.damagePercent = Math.min(999, defender.damagePercent + damageDone);
-    defender.flashTimer = 8;
+    defender.flashTimer = isBarrageHit ? 5 : 8;
     defender.lastHitFrame = this.totalFrames;
     defender.isGravityCancel = false;
-    defender.airDodgeCooldown = 0; // Landing a hit refreshes defender's air dodge out of stun
-    attacker.chaseDodgeTimer = 24; // Opens follow-up Chase Dodge window on hit confirm
+    defender.airDodgeCooldown = 0;
+    attacker.chaseDodgeTimer = 24;
     attacker.hitConfirmTimer = 18;
 
-    // Combo tracking
     const ongoingCombo =
       defender.hitstunTimer > 0 ||
       defender.state === 'KNOCKDOWN' ||
@@ -2141,13 +2228,48 @@ export class InkDuelGameEngine {
     attacker.comboResetTimer = 42;
     this.maxComboMatch = Math.max(this.maxComboMatch, attacker.comboCount);
 
-    // Charge Super Meter
     if (!move.isSuper) {
       attacker.superMeter = Math.min(100, attacker.superMeter + damageDone * 1.65);
     }
     defender.superMeter = Math.min(100, defender.superMeter + damageDone * 1.0);
 
-    // Knockback calculation + Directional Influence (DI) setup during hitstop
+    if (isBarrageHit) {
+      // Multi-hit trap: pull defender slightly into attacker's active barrage zone until the finisher lands
+      const targetX = attacker.x + attacker.facing * 52;
+      defender.vx = (targetX - defender.x) * 0.22 + attacker.vx * 0.42;
+      defender.vy = defender.grounded ? -2.1 : -1.2;
+      defender.pendingLaunch = null;
+      defender.diAngleDeltaDeg = 0;
+      defender.wasLaunched = false;
+      defender.grounded = false;
+      defender.ledgeSide = null;
+      defender.wallSide = null;
+      const trapStun = Math.max(12, move.activeFrames - relActive + 8);
+      defender.hitstunTotal = trapStun;
+      defender.hitstunTimer = trapStun;
+      defender.state = 'HITSTUN';
+      defender.stateFrame = 0;
+      const miniStop = Math.min(5, Math.max(3, Math.floor(move.hitstopFrames * 0.35)));
+      attacker.hitstopTimer = miniStop;
+      defender.hitstopTimer = miniStop;
+      this.camera.shakeMag = Math.max(this.camera.shakeMag, 6.5);
+      this.spawnInkBurst(cx, cy, 9, '#C8232C', 5.2);
+      spawnSlashArc(
+        this.particles,
+        cx,
+        cy,
+        Math.random() * Math.PI * 2,
+        1.45,
+        46,
+        '#0D0D0F',
+        '#C8232C',
+        7,
+        9
+      );
+      return;
+    }
+
+    // Finisher / Single-hit Knockback + Directional Influence (DI) setup during hitstop
     const kb = (move.baseKnockback + defender.damagePercent * move.knockbackScaling) * defenseMult;
     const rad = (move.launchAngle * Math.PI) / 180;
     let kx = Math.cos(rad) * attacker.facing * kb;
@@ -2172,15 +2294,13 @@ export class InkDuelGameEngine {
     defender.state = 'HITSTUN';
     defender.stateFrame = 0;
 
-    // Hit-Stop freeze frames (4 to 14 frames)
     attacker.hitstopTimer = move.hitstopFrames;
     defender.hitstopTimer = move.hitstopFrames;
 
-    // Directional Camera Shake proportional to knockback
-    this.camera.shakeMag = Math.max(this.camera.shakeMag, Math.min(20, kb * 1.15));
+    this.camera.shakeMag = Math.max(this.camera.shakeMag, Math.min(22, kb * 1.2));
     const isHighDamageHit = move.isHeavy || move.damage >= 10 || move.baseKnockback >= 7;
     if (move.isHeavy) {
-      this.screenFlash = 0.22;
+      this.screenFlash = move.isSuper ? 0.34 : 0.22;
     }
     const vfx = attacker.cosmetics?.specialVfx ?? 'sumi_brush';
     const primaryVfx =
@@ -2188,13 +2308,14 @@ export class InkDuelGameEngine {
     const inkVfx = vfx === 'blood_moon_flare' ? '#450A0A' : '#0D0D0F';
 
     if (isHighDamageHit) {
-      // Procedural canvas arc-path ink splatter scaled mathematically by baseKnockback!
       const impactAngle = Math.atan2(ky, kx);
       this.spawnHeavySplatter(cx, cy, impactAngle, inkVfx, move.baseKnockback);
       this.spawnHeavySplatter(cx, cy, impactAngle, primaryVfx, move.baseKnockback * 0.85);
+      if (move.isSuper) {
+        spawnDistortionRing(this.particles, cx, cy, 88, primaryVfx, 16);
+      }
     }
 
-    // Manga ink splatter & slash lines
     this.spawnInkBurst(
       cx,
       cy,
@@ -2462,6 +2583,301 @@ export class InkDuelGameEngine {
     });
   }
 
+  private emitAttackPhaseVfx(f: FighterRuntime, move: NonNullable<ReturnType<typeof getMoveData>>): void {
+    const sf = f.stateFrame;
+    const s = move.startupFrames;
+    const rel = sf - s;
+
+    if (f.id === 'kuroblade' || (f.id === 'custom' && (!f.customSpec || f.customSpec.weaponType === 'sabre'))) {
+      if (f.state === 'ATTACK_HEAVY' && rel === 0) {
+        f.vx = f.facing * (move.lungeVelocityX ?? 12.5);
+        spawnSpeedStreaks(this.particles, f.x - f.facing * 18, f.y - 46, f.facing === 1 ? Math.PI : 0, 7, 92, '#0D0D0F');
+        spawnSlashArc(this.particles, f.x + f.facing * 26, f.y - 48, f.facing === 1 ? 0 : Math.PI, 1.35, 62, '#0D0D0F', '#C8232C', 11, 12);
+        if (f.grounded) spawnDustCloud(this.particles, f.x, f.y, -f.facing, 5, 0.9);
+      } else if (f.state === 'ATTACK_DOWN_HEAVY' && rel === 2 && f.grounded) {
+        spawnGroundCracks(this.particles, f.x + f.facing * 44, f.y, 68, '#C8232C', 22);
+        spawnDustCloud(this.particles, f.x + f.facing * 44, f.y, f.facing, 5, 0.85);
+      } else if (f.state === 'ATTACK_SPECIAL' && rel === 0) {
+        spawnSlashArc(this.particles, f.x, f.y - 48, 0, Math.PI * 1.65, 58, '#0D0D0F', '#C8232C', 9, 11);
+      } else if (f.state === 'ATTACK_SUPER') {
+        if (rel === 0) {
+          f.vx = f.facing * (move.lungeVelocityX ?? 19.5);
+          this.spawnInkBurst(f.x, f.y - 45, 18, '#C8232C', 7.2);
+          spawnSpeedStreaks(this.particles, f.x - f.facing * 24, f.y - 50, f.facing === 1 ? Math.PI : 0, 9, 130, '#0D0D0F');
+          spawnSlashArc(this.particles, f.x + f.facing * 32, f.y - 50, f.facing === 1 ? -0.1 : Math.PI + 0.1, 1.55, 76, '#0D0D0F', '#C8232C', 13, 12);
+          if (f.grounded) spawnDustCloud(this.particles, f.x, f.y, -f.facing, 6, 1.1);
+        } else if (rel === 2) {
+          spawnSlashArc(this.particles, f.x + f.facing * 42, f.y - 68, f.facing === 1 ? -0.85 : Math.PI + 0.85, 1.7, 74, '#0D0D0F', '#C8232C', 11, 11);
+          spawnSpeedStreaks(this.particles, f.x, f.y - 60, f.facing === 1 ? -0.3 : Math.PI + 0.3, 6, 110, '#C8232C');
+        } else if (rel === 5) {
+          spawnSlashArc(this.particles, f.x + f.facing * 48, f.y - 44, f.facing === 1 ? 0.15 : Math.PI - 0.15, 1.8, 86, '#0D0D0F', '#C8232C', 15, 13);
+          spawnDistortionRing(this.particles, f.x + f.facing * 48, f.y - 48, 82, '#C8232C', 15);
+          if (f.grounded) spawnGroundCracks(this.particles, f.x + f.facing * 48, f.y, 76, '#C8232C', 24);
+        }
+      }
+      return;
+    }
+
+    if (f.id === 'onikaze' || (f.id === 'custom' && f.customSpec?.weaponType === 'naginata')) {
+      if (f.state === 'ATTACK_HEAVY' && rel === 0) {
+        f.vx = f.facing * (move.lungeVelocityX ?? 14.0);
+        spawnSpeedStreaks(this.particles, f.x - f.facing * 20, f.y - 54, f.facing === 1 ? Math.PI : 0, 8, 120, '#0D0D0F');
+        spawnSlashArc(this.particles, f.x + f.facing * 44, f.y - 58, f.facing === 1 ? 0 : Math.PI, 0.72, 74, '#0D0D0F', '#C8232C', 9, 10);
+        if (f.grounded) spawnDustCloud(this.particles, f.x, f.y, -f.facing, 5, 0.9);
+      } else if (f.state === 'ATTACK_DOWN_HEAVY' && rel === 2 && f.grounded) {
+        spawnGroundCracks(this.particles, f.x + f.facing * 52, f.y, 72, '#C8232C', 22);
+        spawnDustCloud(this.particles, f.x + f.facing * 52, f.y, f.facing, 5, 0.9);
+      } else if (f.state === 'ATTACK_SPECIAL' && rel === 0) {
+        spawnSlashArc(this.particles, f.x, f.y - 52, 0, Math.PI * 1.8, 66, '#0D0D0F', '#93C5FD', 9, 11);
+      } else if (f.state === 'ATTACK_SUPER') {
+        if (rel === 0) {
+          f.vx = f.facing * (move.lungeVelocityX ?? 17.5);
+          this.spawnInkBurst(f.x, f.y - 52, 16, '#0D0D0F', 7.0);
+          spawnSpeedStreaks(this.particles, f.x - f.facing * 20, f.y - 56, f.facing === 1 ? Math.PI : 0, 10, 145, '#0D0D0F');
+          spawnSlashArc(this.particles, f.x + f.facing * 42, f.y - 58, f.facing === 1 ? 0 : Math.PI, 0.9, 82, '#0D0D0F', '#C8232C', 11, 11);
+        } else if (rel === 2) {
+          spawnSpeedStreaks(this.particles, f.x + f.facing * 32, f.y - 62, f.facing === 1 ? 0.1 : Math.PI - 0.1, 7, 130, '#C8232C');
+        } else if (rel === 4) {
+          spawnSlashArc(this.particles, f.x + f.facing * 48, f.y - 64, f.facing === 1 ? -0.45 : Math.PI + 0.45, 1.5, 84, '#0D0D0F', '#93C5FD', 11, 11);
+        } else if (rel === 7) {
+          spawnSlashArc(this.particles, f.x + f.facing * 54, f.y - 52, f.facing === 1 ? 0.08 : Math.PI - 0.08, 1.85, 92, '#0D0D0F', '#C8232C', 15, 13);
+          spawnDistortionRing(this.particles, f.x + f.facing * 54, f.y - 54, 86, '#C8232C', 15);
+          if (f.grounded) spawnDustCloud(this.particles, f.x, f.y, -f.facing, 6, 1.0);
+        }
+      }
+      return;
+    }
+
+    if (f.id === 'kagero' || (f.id === 'custom' && f.customSpec?.weaponType === 'odachi')) {
+      if (f.state === 'ATTACK_HEAVY' && rel === 2) {
+        spawnSlashArc(this.particles, f.x + f.facing * 48, f.y - 46, f.facing === 1 ? 0.15 : Math.PI - 0.15, 2.05, 88, '#0D0D0F', '#C8232C', 14, 13);
+        if (f.grounded) {
+          spawnGroundCracks(this.particles, f.x + f.facing * 60, f.y, 78, '#C8232C', 22);
+          spawnDustCloud(this.particles, f.x + f.facing * 42, f.y, f.facing, 6, 1.05);
+        }
+      } else if (f.state === 'ATTACK_DOWN_HEAVY' && rel === 2 && f.grounded) {
+        spawnGroundCracks(this.particles, f.x + f.facing * 58, f.y, 90, '#C8232C', 24);
+        spawnDustCloud(this.particles, f.x + f.facing * 58, f.y, f.facing, 7, 1.15);
+      } else if (f.state === 'ATTACK_SPECIAL' && rel === 0) {
+        spawnSpeedStreaks(this.particles, f.x - f.facing * 20, f.y - 46, f.facing === 1 ? Math.PI : 0, 7, 105, '#0D0D0F');
+        if (f.grounded) spawnDustCloud(this.particles, f.x, f.y, -f.facing, 6, 1.0);
+      } else if (f.state === 'ATTACK_SUPER') {
+        if (rel === 0) {
+          f.vx = f.facing * (move.lungeVelocityX ?? 12.0);
+          spawnSpeedStreaks(this.particles, f.x - f.facing * 18, f.y - 52, f.facing === 1 ? Math.PI : 0, 8, 120, '#0D0D0F');
+          spawnSlashArc(this.particles, f.x + f.facing * 38, f.y - 68, f.facing === 1 ? -0.65 : Math.PI + 0.65, 1.6, 84, '#0D0D0F', '#C8232C', 12, 12);
+        } else if (rel === 3) {
+          this.spawnInkBurst(f.x + f.facing * 56, f.y - 36, 22, '#0D0D0F', 8.4);
+          spawnSlashArc(this.particles, f.x + f.facing * 52, f.y - 44, f.facing === 1 ? 0.18 : Math.PI - 0.18, 2.25, 104, '#0D0D0F', '#C8232C', 17, 14);
+          spawnDistortionRing(this.particles, f.x + f.facing * 60, f.y - 32, 98, '#C8232C', 16);
+          if (f.grounded) {
+            spawnGroundCracks(this.particles, f.x + f.facing * 64, f.y, 112, '#C8232C', 28);
+            spawnDustCloud(this.particles, f.x + f.facing * 64, f.y, f.facing, 8, 1.3);
+            spawnDustCloud(this.particles, f.x + f.facing * 64, f.y, -f.facing, 6, 1.1);
+          }
+          this.camera.shakeMag = Math.max(this.camera.shakeMag, 12);
+        }
+      }
+      return;
+    }
+
+    if (f.id === 'grimveil' || (f.id === 'custom' && f.customSpec?.weaponType === 'scythe')) {
+      if (f.state === 'ATTACK_HEAVY' && rel === 1) {
+        spawnSlashArc(this.particles, f.x + f.facing * 42, f.y - 54, f.facing === 1 ? 0.1 : Math.PI - 0.1, 2.0, 82, '#0D0D0F', '#6B21A8', 13, 12);
+        spawnSpeedStreaks(this.particles, f.x - f.facing * 14, f.y - 52, f.facing === 1 ? Math.PI : 0, 6, 98, '#6B21A8');
+      } else if (f.state === 'ATTACK_DOWN_HEAVY' && rel === 2 && f.grounded) {
+        spawnGroundCracks(this.particles, f.x + f.facing * 50, f.y, 70, '#6B21A8', 22);
+        spawnDustCloud(this.particles, f.x + f.facing * 50, f.y, f.facing, 5, 0.9);
+      } else if (f.state === 'ATTACK_SPECIAL' && rel === 0) {
+        spawnSlashArc(this.particles, f.x + f.facing * 36, f.y - 54, f.facing === 1 ? 0.2 : Math.PI - 0.2, 1.9, 76, '#0D0D0F', '#6B21A8', 10, 12);
+      } else if (f.state === 'ATTACK_SUPER') {
+        if (rel === 0) {
+          f.vx = f.facing * (move.lungeVelocityX ?? 7.5);
+          this.spawnInkBurst(f.x, f.y - 54, 18, '#6B21A8', 7.2);
+          spawnSlashArc(this.particles, f.x + f.facing * 24, f.y - 56, 0, Math.PI * 1.65, 84, '#0D0D0F', '#6B21A8', 13, 12);
+          spawnSpeedStreaks(this.particles, f.x - f.facing * 20, f.y - 54, f.facing === 1 ? Math.PI : 0, 8, 120, '#0D0D0F');
+        } else if (rel === 2) {
+          spawnSlashArc(this.particles, f.x + f.facing * 38, f.y - 58, f.facing === 1 ? -0.55 : Math.PI + 0.55, 2.0, 92, '#0D0D0F', '#A855F7', 12, 12);
+        } else if (rel === 5) {
+          this.spawnInkBurst(f.x + f.facing * 44, f.y - 52, 22, '#0D0D0F', 8.6);
+          spawnSlashArc(this.particles, f.x + f.facing * 42, f.y - 54, 0, Math.PI * 1.9, 102, '#0D0D0F', '#6B21A8', 16, 14);
+          spawnDistortionRing(this.particles, f.x + f.facing * 40, f.y - 52, 96, '#6B21A8', 16);
+          this.camera.shakeMag = Math.max(this.camera.shakeMag, 10.5);
+        }
+      }
+      return;
+    }
+
+    if (f.id === 'sledge' || (f.id === 'custom' && f.customSpec?.weaponType === 'sledge')) {
+      if (f.state === 'ATTACK_HEAVY' && rel === 2) {
+        spawnSlashArc(this.particles, f.x + f.facing * 50, f.y - 42, f.facing === 1 ? 0.16 : Math.PI - 0.16, 1.95, 86, '#0D0D0F', '#D97706', 14, 13);
+        if (f.grounded) {
+          spawnGroundCracks(this.particles, f.x + f.facing * 64, f.y, 88, '#D97706', 24);
+          spawnDustCloud(this.particles, f.x + f.facing * 64, f.y, f.facing, 7, 1.15);
+        }
+      } else if (f.state === 'ATTACK_DOWN_HEAVY' && rel === 2 && f.grounded) {
+        spawnGroundCracks(this.particles, f.x + f.facing * 60, f.y, 96, '#D97706', 26);
+        spawnDustCloud(this.particles, f.x + f.facing * 60, f.y, f.facing, 7, 1.2);
+        spawnDustCloud(this.particles, f.x + f.facing * 60, f.y, -f.facing, 5, 1.0);
+      } else if (f.state === 'ATTACK_SPECIAL' && rel === 0) {
+        spawnSpeedStreaks(this.particles, f.x - f.facing * 20, f.y - 44, f.facing === 1 ? Math.PI : 0, 8, 115, '#D97706');
+        if (f.grounded) spawnDustCloud(this.particles, f.x, f.y, -f.facing, 6, 1.05);
+      } else if (f.state === 'ATTACK_SUPER') {
+        if (rel === 0) {
+          f.vx = f.facing * (move.lungeVelocityX ?? 11.5);
+          spawnSpeedStreaks(this.particles, f.x - f.facing * 22, f.y - 50, f.facing === 1 ? Math.PI : 0, 8, 125, '#D97706');
+          spawnSlashArc(this.particles, f.x + f.facing * 42, f.y - 62, f.facing === 1 ? -0.55 : Math.PI + 0.55, 1.65, 86, '#0D0D0F', '#F59E0B', 13, 12);
+        } else if (rel === 3) {
+          this.spawnInkBurst(f.x + f.facing * 60, f.y - 28, 24, '#0D0D0F', 8.8);
+          spawnSlashArc(this.particles, f.x + f.facing * 54, f.y - 38, f.facing === 1 ? 0.22 : Math.PI - 0.22, 2.2, 102, '#0D0D0F', '#D97706', 17, 14);
+          spawnDistortionRing(this.particles, f.x + f.facing * 64, f.y - 24, 108, '#F59E0B', 17);
+          if (f.grounded) {
+            spawnGroundCracks(this.particles, f.x + f.facing * 68, f.y, 124, '#D97706', 30);
+            spawnDustCloud(this.particles, f.x + f.facing * 68, f.y, f.facing, 9, 1.35);
+            spawnDustCloud(this.particles, f.x + f.facing * 68, f.y, -f.facing, 7, 1.15);
+          }
+          this.camera.shakeMag = Math.max(this.camera.shakeMag, 13.5);
+        }
+      }
+      return;
+    }
+
+    if (f.id === 'ignis' || (f.id === 'custom' && f.customSpec?.weaponType === 'gauntlets')) {
+      if (f.state === 'ATTACK_HEAVY' && rel === 1) {
+        spawnFlamePlume(this.particles, f.x + f.facing * 48, f.y - 52, f.facing === 1 ? 0 : Math.PI, 8, 9.5);
+        spawnSlashArc(this.particles, f.x + f.facing * 42, f.y - 52, f.facing === 1 ? 0 : Math.PI, 1.35, 68, '#0D0D0F', '#F97316', 12, 11);
+      } else if (f.state === 'ATTACK_DOWN_HEAVY' && rel === 2 && f.grounded) {
+        spawnGroundCracks(this.particles, f.x + f.facing * 48, f.y, 76, '#F97316', 22);
+        spawnFlamePlume(this.particles, f.x + f.facing * 48, f.y - 10, -Math.PI * 0.5, 9, 8.5);
+        spawnDustCloud(this.particles, f.x + f.facing * 48, f.y, f.facing, 5, 0.95);
+      } else if (f.state === 'ATTACK_SPECIAL' && rel === 0) {
+        spawnSpeedStreaks(this.particles, f.x - f.facing * 18, f.y - 50, f.facing === 1 ? Math.PI : 0, 7, 110, '#F97316');
+        spawnFlamePlume(this.particles, f.x + f.facing * 36, f.y - 52, f.facing === 1 ? 0 : Math.PI, 6, 7.5);
+      } else if (f.state === 'ATTACK_SUPER') {
+        if (rel === 0) {
+          f.vx = f.facing * (move.lungeVelocityX ?? 13.0);
+          spawnSpeedStreaks(this.particles, f.x - f.facing * 20, f.y - 54, f.facing === 1 ? Math.PI : 0, 8, 130, '#F97316');
+          spawnFlamePlume(this.particles, f.x + f.facing * 30, f.y - 54, f.facing === 1 ? 0 : Math.PI, 10, 9.0);
+        } else if (rel === 3) {
+          this.spawnInkBurst(f.x + f.facing * 54, f.y - 50, 20, '#F97316', 8.8);
+          spawnFlamePlume(this.particles, f.x + f.facing * 54, f.y - 52, f.facing === 1 ? 0 : Math.PI, 16, 11.5);
+          spawnSlashArc(this.particles, f.x + f.facing * 50, f.y - 52, 0, Math.PI * 1.85, 94, '#0D0D0F', '#FDE047', 16, 13);
+          spawnDistortionRing(this.particles, f.x + f.facing * 54, f.y - 52, 102, '#F97316', 16);
+          if (f.grounded) spawnGroundCracks(this.particles, f.x + f.facing * 54, f.y, 92, '#F97316', 24);
+          this.camera.shakeMag = Math.max(this.camera.shakeMag, 12);
+        }
+      }
+      return;
+    }
+
+    if (f.id === 'caliber' || (f.id === 'custom' && f.customSpec?.weaponType === 'gun')) {
+      const aimDir = f.facing === 1 ? 0 : Math.PI;
+      if (f.state === 'ATTACK_HEAVY' && rel === 1) {
+        spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, '#3B82F6', 64);
+        spawnSpeedStreaks(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, 7, 135, '#3B82F6');
+        spawnDistortionRing(this.particles, f.weaponTip.x, f.weaponTip.y, 56, '#60A5FA', 12);
+      } else if (f.state === 'ATTACK_DOWN_HEAVY' && rel === 1) {
+        spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, f.facing === 1 ? 0.65 : Math.PI - 0.65, '#3B82F6', 54);
+        if (f.grounded) spawnGroundCracks(this.particles, f.x + f.facing * 52, f.y, 68, '#3B82F6', 20);
+      } else if (f.state === 'ATTACK_SPECIAL' && rel === 0) {
+        spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, '#3B82F6', 48);
+        spawnSpeedStreaks(this.particles, f.x - f.facing * 18, f.y - 52, f.facing === 1 ? Math.PI : 0, 7, 120, '#60A5FA');
+      } else if (f.state === 'ATTACK_SUPER') {
+        if (rel === 0 || rel === 2 || rel === 4) {
+          const useOffhand = rel === 0 || rel === 4;
+          const mx = useOffhand && f.offhandWeaponTip ? f.offhandWeaponTip.x : f.weaponTip.x;
+          const my = useOffhand && f.offhandWeaponTip ? f.offhandWeaponTip.y : f.weaponTip.y;
+          spawnMuzzleFlash(this.particles, mx, my, aimDir, '#3B82F6', 58);
+          spawnSpeedStreaks(this.particles, mx, my, aimDir, 6, 145, '#60A5FA');
+        } else if (rel === 6) {
+          spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, '#3B82F6', 84);
+          if (f.offhandWeaponTip) {
+            spawnMuzzleFlash(this.particles, f.offhandWeaponTip.x, f.offhandWeaponTip.y, aimDir, '#60A5FA', 64);
+          }
+          spawnSpeedStreaks(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, 10, 175, '#3B82F6');
+          spawnDistortionRing(this.particles, f.weaponTip.x + f.facing * 24, f.weaponTip.y, 96, '#3B82F6', 15);
+          this.spawnInkBurst(f.weaponTip.x + f.facing * 32, f.weaponTip.y, 18, '#3B82F6', 8.5);
+          this.camera.shakeMag = Math.max(this.camera.shakeMag, 11.5);
+        }
+      }
+      return;
+    }
+
+    if (f.id === 'kard' || (f.id === 'custom' && f.customSpec?.weaponType === 'cards')) {
+      const deck = [
+        { rank: 'A', suit: '♠', red: false },
+        { rank: 'K', suit: '♥', red: true },
+        { rank: 'Q', suit: '♦', red: true },
+        { rank: 'J', suit: '♣', red: false },
+        { rank: '10', suit: '♥', red: true },
+      ];
+      if (f.state === 'ATTACK_LIGHT_3' && rel === 1) {
+        for (let i = 0; i < 3; i++) {
+          const card = deck[i];
+          const ang = (f.facing === 1 ? -0.32 : Math.PI + 0.32) + (i - 1) * 0.28 * f.facing;
+          spawnCardShard(this.particles, f.weaponTip.x, f.weaponTip.y, Math.cos(ang) * 7.5, Math.sin(ang) * 7.5, card.rank, card.suit, card.red, 18);
+        }
+      } else if (f.state === 'ATTACK_HEAVY' && rel === 1) {
+        spawnSlashArc(this.particles, f.x + f.facing * 44, f.y - 54, f.facing === 1 ? 0 : Math.PI, 1.85, 76, '#0D0D0F', '#C8232C', 11, 12);
+        spawnSpeedStreaks(this.particles, f.x - f.facing * 18, f.y - 54, f.facing === 1 ? Math.PI : 0, 7, 120, '#0D0D0F');
+        for (let i = 0; i < 5; i++) {
+          const card = deck[i];
+          const ang = (f.facing === 1 ? 0 : Math.PI) + (i - 2) * 0.24;
+          spawnCardShard(this.particles, f.weaponTip.x, f.weaponTip.y, Math.cos(ang) * 9.5, Math.sin(ang) * 9.5, card.rank, card.suit, card.red, 22);
+        }
+      } else if (f.state === 'ATTACK_DOWN_HEAVY' && rel === 2) {
+        spawnDistortionRing(this.particles, f.x + f.facing * 40, f.y - 16, 68, '#C8232C', 12);
+        if (f.grounded) spawnGroundCracks(this.particles, f.x + f.facing * 40, f.y, 72, '#C8232C', 20);
+        for (let i = 0; i < 4; i++) {
+          const card = deck[i];
+          const ang = -Math.PI * 0.5 + (i - 1.5) * 0.45;
+          spawnCardShard(this.particles, f.x + f.facing * 36, f.y - 16, Math.cos(ang) * 7.0, Math.sin(ang) * 7.0, card.rank, card.suit, card.red, 20);
+        }
+      } else if (f.state === 'ATTACK_SPECIAL' && rel === 0) {
+        spawnSlashArc(this.particles, f.x, f.y - 52, 0, Math.PI * 1.9, 66, '#0D0D0F', '#C8232C', 10, 12);
+        for (let i = 0; i < 6; i++) {
+          const card = deck[i % deck.length];
+          const a = (i / 6) * Math.PI * 2;
+          spawnCardShard(this.particles, f.x, f.y - 52, Math.cos(a) * 8.2, Math.sin(a) * 8.2, card.rank, card.suit, card.red, 22);
+        }
+      } else if (f.state === 'ATTACK_SUPER') {
+        if (rel === 0) {
+          f.vx = f.facing * (move.lungeVelocityX ?? 13.5);
+          spawnSpeedStreaks(this.particles, f.x - f.facing * 20, f.y - 54, f.facing === 1 ? Math.PI : 0, 8, 130, '#C8232C');
+          spawnSlashArc(this.particles, f.x + f.facing * 32, f.y - 54, 0, Math.PI * 1.7, 78, '#0D0D0F', '#C8232C', 11, 11);
+          for (let i = 0; i < 5; i++) {
+            const card = deck[i];
+            const a = (i / 5) * Math.PI * 2;
+            spawnCardShard(this.particles, f.x, f.y - 54, Math.cos(a) * 8.8, Math.sin(a) * 8.8, card.rank, card.suit, card.red, 24);
+          }
+        } else if (rel === 2 || rel === 5) {
+          spawnSlashArc(this.particles, f.x + f.facing * 38, f.y - 56, rel === 2 ? -0.4 : 0.4, Math.PI * 1.6, 86, '#0D0D0F', '#F59E0B', 11, 11);
+          for (let i = 0; i < 4; i++) {
+            const card = deck[(i + rel) % deck.length];
+            const a = (i / 4) * Math.PI * 2 + rel * 0.4;
+            spawnCardShard(this.particles, f.x + f.facing * 24, f.y - 54, Math.cos(a) * 9.2, Math.sin(a) * 9.2, card.rank, card.suit, card.red, 22);
+          }
+        } else if (rel === 7) {
+          this.spawnInkBurst(f.x + f.facing * 50, f.y - 52, 20, '#C8232C', 8.6);
+          spawnSlashArc(this.particles, f.x + f.facing * 48, f.y - 54, f.facing === 1 ? 0.06 : Math.PI - 0.06, 2.15, 98, '#0D0D0F', '#C8232C', 16, 14);
+          spawnDistortionRing(this.particles, f.x + f.facing * 52, f.y - 52, 102, '#C8232C', 16);
+          for (let i = 0; i < 6; i++) {
+            const card = deck[i % deck.length];
+            const a = (f.facing === 1 ? 0 : Math.PI) + (i - 2.5) * 0.3;
+            spawnCardShard(this.particles, f.x + f.facing * 42, f.y - 54, Math.cos(a) * 11.2, Math.sin(a) * 11.2, card.rank, card.suit, card.red, 26);
+          }
+          this.camera.shakeMag = Math.max(this.camera.shakeMag, 12);
+        }
+      }
+      return;
+    }
+
+    if (f.state === 'ATTACK_SUPER' && rel === 0) {
+      this.spawnInkBurst(f.x + f.facing * 42, f.y - 54, 20, '#0D0D0F', 8.5);
+      spawnDistortionRing(this.particles, f.x + f.facing * 44, f.y - 52, 92, '#C8232C', 15);
+    }
+  }
+
   private spawnInkBurst(x: number, y: number, count: number, color: string, speed: number): void {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -2597,6 +3013,7 @@ export class InkDuelGameEngine {
       blastBounds: BLAST_BOUNDS,
       hurtboxes: this.hurtboxes,
       hitboxes: this.hitboxes,
+      secondaryHitboxes: this.secondaryHitboxes,
       debugMode: this.debugMode,
       screenFlash: this.screenFlash,
       slowMoActive: this.slowMoFrames > 0,

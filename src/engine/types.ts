@@ -254,6 +254,8 @@ export interface MoveFrameData {
   lungeVelocityY?: number;
   yawSpinDegrees?: number;
   smearColor?: string;
+  hitboxSpan?: 'point' | 'blade_line' | 'dual_hands' | 'aura_ring';
+  multiHitFrames?: number[];
   chainNext?: FighterState;
   chainWindowStart?: number;
 }
@@ -377,11 +379,14 @@ export interface FighterRuntime {
   joints: Record<JointName, ProjectedJoint>;
   weaponBase: Vec3;
   weaponTip: Vec3;
+  offhandWeaponBase?: Vec3;
+  offhandWeaponTip?: Vec3;
   ikTargetL: Vec2;
   ikTargetR: Vec2;
   wasFootGroundedL: boolean;
   wasFootGroundedR: boolean;
   smearTrail: SmearPoint[];
+  offhandSmearTrail?: SmearPoint[];
   afterimages: AfterimageSnapshot[];
   lastHitFrame: number;
   emoteTimer?: number;
@@ -416,9 +421,22 @@ export interface InkParticle {
     | 'splatter'
     | 'guard_crack'
     | 'parry_burst'
-    | 'callout';
+    | 'callout'
+    | 'ground_crack'
+    | 'slash_arc'
+    | 'distortion_ring'
+    | 'dust_cloud'
+    | 'flame_plume'
+    | 'muzzle_flash'
+    | 'card_shard'
+    | 'speed_streak';
   angle?: number;
+  sweepAngle?: number;
   length?: number;
+  accentColor?: string;
+  seed?: number;
+  rank?: string;
+  suit?: string;
   text?: string;
   blobs?: SplatterBlob[];
 }

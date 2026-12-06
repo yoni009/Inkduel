@@ -459,7 +459,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
         setPointerParallaxX(nx);
       }}
-      className="relative z-30 h-screen h-[100dvh] w-full text-[#0D0D0F] flex flex-col justify-between overflow-x-hidden overflow-y-auto"
+      className="relative z-30 h-[100dvh] w-full text-[#0D0D0F] flex flex-col justify-between overflow-x-hidden overflow-y-auto"
     >
       <MenuBackdropCanvas pointerX={pointerParallaxX} stage={activeStage} settings={settings} />
 

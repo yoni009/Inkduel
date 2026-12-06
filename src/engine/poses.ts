@@ -1,3 +1,4 @@
+import { CombatPoseResult, evaluateFighterCombatPose } from './fighterPoses';
 import {
   ALL_JOINTS,
   FighterId,
@@ -73,6 +74,107 @@ export function solveTwoBoneIK(
     knee: { x: kneeX, y: kneeY, z: (hip.z + targetZ) * 0.5 },
     foot: { x: footX, y: footY, z: targetZ },
   };
+}
+
+export function clamp01(t: number): number {
+  return Math.max(0, Math.min(1, t));
+}
+
+export function easeOutCubic(t: number): number {
+  const u = clamp01(t);
+  return 1 - Math.pow(1 - u, 3);
+}
+
+export function easeInCubic(t: number): number {
+  const u = clamp01(t);
+  return u * u * u;
+}
+
+export function easeInOutQuad(t: number): number {
+  const u = clamp01(t);
+  return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+}
+
+export function evalAttackCurve(
+  frame: number,
+  timings?: { startup: number; active: number; recovery: number },
+  defaults: { s: number; a: number; r: number } = { s: 6, a: 5, r: 10 }
+): { phase: 'STARTUP' | 'ACTIVE' | 'RECOVERY'; tPhase: number; s: number; a: number; r: number } {
+  const s = Math.max(1, timings?.startup ?? defaults.s);
+  const a = Math.max(1, timings?.active ?? defaults.a);
+  const r = Math.max(1, timings?.recovery ?? defaults.r);
+  if (frame < s) {
+    return { phase: 'STARTUP', tPhase: clamp01(frame / s), s, a, r };
+  }
+  if (frame < s + a) {
+    return { phase: 'ACTIVE', tPhase: clamp01((frame - s) / a), s, a, r };
+  }
+  return { phase: 'RECOVERY', tPhase: clamp01((frame - s - a) / r), s, a, r };
+}
+
+/**
+ * Welds both hands physically onto a two-handed weapon shaft (naginata, odachi, scythe, sledge)
+ * using two-bone arm IK while keeping natural elbow bend and clamped arm reach.
+ */
+export function solveTwoHandedShaftGrip(
+  pose: SkeletonPose,
+  shaftAngleRad: number,
+  rearGripX: number,
+  rearGripY: number,
+  rearGripZ: number,
+  handSpacing: number,
+  elbowBendDir = -1
+): void {
+  const dirX = Math.cos(shaftAngleRad);
+  const dirY = Math.sin(shaftAngleRad);
+
+  const rIk = solveTwoBoneIK(
+    pose.rShoulder,
+    { x: rearGripX, y: rearGripY },
+    UPPER_ARM_LEN,
+    FOREARM_LEN,
+    elbowBendDir,
+    rearGripZ
+  );
+  pose.rElbow = rIk.knee;
+  pose.rHand = rIk.foot;
+
+  const frontTargetX = pose.rHand.x + dirX * handSpacing;
+  const frontTargetY = pose.rHand.y + dirY * handSpacing;
+  const lIk = solveTwoBoneIK(
+    pose.lShoulder,
+    { x: frontTargetX, y: frontTargetY },
+    UPPER_ARM_LEN,
+    FOREARM_LEN,
+    elbowBendDir,
+    pose.rHand.z - 5
+  );
+  pose.lElbow = lIk.knee;
+  pose.lHand = lIk.foot;
+}
+
+export function blendCombatMove(
+  idle: SkeletonPose,
+  windup: SkeletonPose,
+  strike: SkeletonPose,
+  followThrough: SkeletonPose | null,
+  frame: number,
+  timings?: { startup: number; active: number; recovery: number },
+  defaults: { s: number; a: number; r: number } = { s: 6, a: 5, r: 10 },
+  recoverTo: SkeletonPose = idle
+): SkeletonPose {
+  const { phase, tPhase } = evalAttackCurve(frame, timings, defaults);
+  if (phase === 'STARTUP') {
+    return lerpPose(idle, windup, easeOutCubic(tPhase));
+  }
+  if (phase === 'ACTIVE') {
+    if (followThrough) {
+      return lerpPose(windup, tPhase < 0.45 ? strike : followThrough, easeOutCubic(Math.min(1, tPhase * 1.45)));
+    }
+    return lerpPose(windup, strike, easeOutCubic(Math.min(1, tPhase * 2.2)));
+  }
+  const endPose = followThrough ?? strike;
+  return lerpPose(endPose, recoverTo, easeInOutQuad(tPhase));
 }
 
 // ---------------------------------------------------------------------------
@@ -643,13 +745,35 @@ export function evaluateVictoryPose(
   const base = getIdleBase(f);
   if (poseId === 'blade_salute') {
     const raise = Math.min(1, frame / 18);
-    return lerpPose(base, POSE_LIGHT_3, raise);
+    const salute: SkeletonPose = {
+      ...base,
+      head: v3(base.head.x - 4, base.head.y - 3, 0),
+      rShoulder: v3(base.rShoulder.x + 2, base.rShoulder.y, base.rShoulder.z),
+      rElbow: v3(base.rShoulder.x + 18, base.rShoulder.y - 16, base.rShoulder.z - 2),
+      rHand: v3(base.rShoulder.x + 30, base.rShoulder.y - 36, base.rShoulder.z - 4),
+      lElbow: v3(base.lShoulder.x - 10, base.lShoulder.y + 14, base.lShoulder.z),
+      lHand: v3(base.lShoulder.x - 16, base.lShoulder.y + 24, base.lShoulder.z),
+    };
+    return lerpPose(base, salute, easeOutCubic(raise));
   }
   if (poseId === 'meditation_kneel') {
     const kneel = Math.min(1, frame / 20);
-    return lerpPose(base, POSE_CROUCH, kneel * 0.85);
+    const medPose: SkeletonPose = {
+      ...POSE_CROUCH,
+      pelvis: v3(0, -24, 0),
+      head: v3(2, -70, 0),
+      lShoulder: v3(2, -52, -10),
+      rShoulder: v3(-2, -52, 10),
+      lElbow: v3(12, -38, -12),
+      lHand: v3(18, -32, -6),
+      rElbow: v3(10, -38, 12),
+      rHand: v3(14, -32, 6),
+      lFoot: v3(26, 0, -10),
+      rFoot: v3(-28, 0, 10),
+    };
+    return lerpPose(base, medPose, easeOutCubic(kneel));
   }
-  return base;
+  return evaluateLocalPose({ ...f, state: 'IDLE', stateFrame: frame });
 }
 
 export function evaluateLocalPose(
@@ -657,6 +781,10 @@ export function evaluateLocalPose(
   moveTimings?: { startup: number; active: number; recovery: number }
 ): SkeletonPose {
   const idleBase = getIdleBase(f);
+  const combatOverride = evaluateFighterCombatPose(f, idleBase, moveTimings);
+  if (combatOverride) {
+    return combatOverride.pose;
+  }
   const t = f.stateFrame;
 
   switch (f.state) {
@@ -1132,13 +1260,26 @@ export function evaluateLocalPose(
 export function solveFighterSkeleton(
   f: FighterRuntime,
   groundYAtX: (worldX: number) => number | null,
-  moveTimings?: { startup: number; active: number; recovery: number }
+  moveTimings?: { startup: number; active: number; recovery: number },
+  victoryPose?: { id: VictoryPoseId; frame: number }
 ): { footPlantedL: boolean; footPlantedR: boolean } {
-  const localPose = evaluateLocalPose(f, moveTimings);
+  const combatOverride: CombatPoseResult | null = victoryPose
+    ? null
+    : evaluateFighterCombatPose(f, getIdleBase(f), moveTimings);
+  const localPose = victoryPose
+    ? evaluateVictoryPose(f, victoryPose.id, victoryPose.frame)
+    : combatOverride
+      ? combatOverride.pose
+      : evaluateLocalPose(f, moveTimings);
 
   const pose = {} as SkeletonPose;
   for (const j of ALL_JOINTS) {
     pose[j] = { ...localPose[j] };
+  }
+
+  if (combatOverride?.useTwoHandGrip) {
+    const g = combatOverride.useTwoHandGrip;
+    solveTwoHandedShaftGrip(pose, g.angle, g.rearX, g.rearY, g.rearZ, g.spacing);
   }
 
   let footPlantedL = false;
@@ -1236,45 +1377,54 @@ export function solveFighterSkeleton(
   const isPlunge = f.state === 'ATTACK_GROUND_POUND';
   const isRecov = f.state === 'ATTACK_RECOVERY';
 
+  const customWeaponAngle = combatOverride?.weaponAngle;
+  const customOffhandAngle = combatOverride?.offhandAngle;
+
   if (wType === 'sabre') {
     const bladeLen = 84;
     const idleSabreWave = Math.sin(f.stateFrame * 0.095 - 1.1) * 0.06;
-    const angle = isPlunge
-      ? 1.52
-      : isRecov
-        ? -1.25
-        : isDashingStreak
-          ? -2.92
-          : f.state === 'IDLE'
-            ? -0.24 + idleSabreWave
-            : f.state === 'BLOCK'
-              ? -1.15
-              : f.state === 'WALK'
-                ? -0.45 + walkSway
-                : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
-                  ? 0.08
-                  : Math.atan2(dirY, dirX) - 0.16;
+    const angle =
+      customWeaponAngle !== undefined
+        ? customWeaponAngle
+        : isPlunge
+          ? 1.52
+          : isRecov
+            ? -1.25
+            : isDashingStreak
+              ? -2.92
+              : f.state === 'IDLE'
+                ? -0.24 + idleSabreWave
+                : f.state === 'BLOCK'
+                  ? -1.15
+                  : f.state === 'WALK'
+                    ? -0.45 + walkSway
+                    : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
+                      ? 0.08
+                      : Math.atan2(dirY, dirX) - 0.16;
     localBase = { x: rHand.x - Math.cos(angle) * 14, y: rHand.y - Math.sin(angle) * 14, z: rHand.z + 2 };
     localTip = { x: rHand.x + Math.cos(angle) * bladeLen, y: rHand.y + Math.sin(angle) * bladeLen, z: rHand.z + 5 };
   } else if (wType === 'scythe') {
-    if (f.state === 'IDLE') {
+    if (f.state === 'IDLE' && customWeaponAngle === undefined) {
       // Diagonal planted reaper scythe with subtle scythe-head pendulum sway
       const pendulum = Math.sin(f.stateFrame * 0.052 - 1.35) * 5.2;
       localBase = { x: -32 + pendulum, y: -118 + Math.abs(pendulum) * 0.25, z: 12 };
       localTip = { x: -10, y: 0, z: 12 };
     } else {
       const staffLen = 90;
-      const angle = isPlunge
-        ? 1.55
-        : isRecov
-          ? -1.3
-          : isDashingStreak
-            ? -2.85
-            : f.state === 'BLOCK'
-              ? -1.25
-              : f.state === 'WALK'
-                ? -2.55 + walkSway
-                : Math.atan2(dirY, dirX) - 0.22;
+      const angle =
+        customWeaponAngle !== undefined
+          ? customWeaponAngle
+          : isPlunge
+            ? 1.55
+            : isRecov
+              ? -1.3
+              : isDashingStreak
+                ? -2.85
+                : f.state === 'BLOCK'
+                  ? -1.25
+                  : f.state === 'WALK'
+                    ? -2.55 + walkSway
+                    : Math.atan2(dirY, dirX) - 0.22;
       localBase = { x: rHand.x - Math.cos(angle) * 28, y: rHand.y - Math.sin(angle) * 28, z: rHand.z + 2 };
       localTip = { x: rHand.x + Math.cos(angle) * staffLen, y: rHand.y + Math.sin(angle) * staffLen, z: rHand.z + 5 };
     }
@@ -1282,95 +1432,121 @@ export function solveFighterSkeleton(
     // Sleek Naginata Glaive with wind-sway tip oscillation
     const poleLen = 94;
     const naginataSway = f.state === 'IDLE' ? Math.sin(f.stateFrame * 0.082 - 1.3) * 0.055 : 0;
-    const angle = isPlunge
-      ? 1.54
-      : isRecov
-        ? -1.28
-        : isDashingStreak
-          ? -2.96
-          : f.state === 'IDLE'
-            ? -0.35 + naginataSway
-            : f.state === 'BLOCK'
-              ? -1.2
-              : f.state === 'WALK'
-                ? -0.4 + walkSway
-                : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
-                  ? 0.04
-                  : Math.atan2(dirY, dirX) - 0.14;
+    const angle =
+      customWeaponAngle !== undefined
+        ? customWeaponAngle
+        : isPlunge
+          ? 1.54
+          : isRecov
+            ? -1.28
+            : isDashingStreak
+              ? -2.96
+              : f.state === 'IDLE'
+                ? -0.35 + naginataSway
+                : f.state === 'BLOCK'
+                  ? -1.2
+                  : f.state === 'WALK'
+                    ? -0.4 + walkSway
+                    : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
+                      ? 0.04
+                      : Math.atan2(dirY, dirX) - 0.14;
     localBase = { x: rHand.x - Math.cos(angle) * 38, y: rHand.y - Math.sin(angle) * 38, z: rHand.z + 2 };
     localTip = { x: rHand.x + Math.cos(angle) * poleLen, y: rHand.y + Math.sin(angle) * poleLen, z: rHand.z + 5 };
   } else if (wType === 'cards') {
-    // Kard: floating arcana card halo hovering near lead hand / forward cast point
     const orbit = f.stateFrame * 0.06;
     const isIdle = f.state === 'IDLE';
     const reach = isIdle ? 36 : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' ? 76 : 58;
-    const ang = isPlunge ? 1.52 : isRecov ? -1.4 : isIdle ? -0.35 + Math.sin(orbit) * 0.18 : Math.atan2(dirY, dirX);
+    const ang =
+      customWeaponAngle !== undefined
+        ? customWeaponAngle
+        : isPlunge
+          ? 1.52
+          : isRecov
+            ? -1.4
+            : isIdle
+              ? -0.35 + Math.sin(orbit) * 0.18
+              : Math.atan2(dirY, dirX);
     localBase = { x: rHand.x, y: rHand.y, z: rHand.z + 3 };
     localTip = { x: rHand.x + Math.cos(ang) * reach, y: rHand.y + Math.sin(ang) * reach, z: rHand.z + 8 };
   } else if (wType === 'gauntlets') {
-    // Ignis: colossal astral fire-hands orbiting behind shoulders in idle and projecting forward on punches
-    const fistReach = f.state === 'IDLE' ? 42 : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' ? 84 : 66;
-    const ang = isPlunge ? 1.52 : isRecov ? -1.42 : f.state === 'IDLE' ? -0.45 : Math.atan2(dirY, dirX);
-    localBase = { x: pose.lHand.x, y: pose.lHand.y, z: pose.lHand.z + 4 };
-    localTip = { x: pose.lHand.x + Math.cos(ang) * fistReach, y: pose.lHand.y + Math.sin(ang) * fistReach, z: pose.lHand.z + 10 };
+    // Anchor primary astral fist cleanly onto rHand (lead punching fist)
+    const fistReach = f.state === 'IDLE' ? 38 : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' ? 58 : 48;
+    const ang =
+      customWeaponAngle !== undefined
+        ? customWeaponAngle
+        : isPlunge
+          ? 1.52
+          : isRecov
+            ? -1.42
+            : f.state === 'IDLE'
+              ? -0.32
+              : Math.atan2(dirY, dirX);
+    localBase = { x: rHand.x, y: rHand.y, z: rHand.z + 4 };
+    localTip = { x: rHand.x + Math.cos(ang) * fistReach, y: rHand.y + Math.sin(ang) * fistReach, z: rHand.z + 10 };
   } else if (wType === 'gun') {
-    // Caliber: oversized white-and-azure hand-cannon aimed straight ahead from rHand
     const barrelLen = 78;
-    const angle = isPlunge
-      ? 1.5
-      : isRecov
-        ? 1.35
-        : isDashingStreak
-          ? -2.85
-          : f.state === 'IDLE'
-            ? -0.06 + Math.sin(f.stateFrame * 0.068) * 0.03
-            : f.state === 'BLOCK'
-              ? -1.1
-              : f.state === 'WALK'
-                ? -0.15 + walkSway * 0.6
-                : Math.atan2(dirY, dirX);
+    const angle =
+      customWeaponAngle !== undefined
+        ? customWeaponAngle
+        : isPlunge
+          ? 1.5
+          : isRecov
+            ? 1.35
+            : isDashingStreak
+              ? -2.85
+              : f.state === 'IDLE'
+                ? -0.06 + Math.sin(f.stateFrame * 0.068) * 0.03
+                : f.state === 'BLOCK'
+                  ? -1.1
+                  : f.state === 'WALK'
+                    ? -0.15 + walkSway * 0.6
+                    : Math.atan2(dirY, dirX);
     localBase = { x: rHand.x - Math.cos(angle) * 12, y: rHand.y - Math.sin(angle) * 12, z: rHand.z + 4 };
     localTip = { x: rHand.x + Math.cos(angle) * barrelLen, y: rHand.y + Math.sin(angle) * barrelLen, z: rHand.z + 7 };
   } else if (wType === 'sledge') {
-    // Sledge: massive two-handed foundry sledgehammer slung diagonally across shoulders
-    const maulLen = 96;
+    const maulLen = 88;
     const maulBob = f.state === 'IDLE' ? Math.sin(f.stateFrame * 0.045 - 1.0) * 0.04 : 0;
-    const angle = isPlunge
-      ? 1.54
-      : isRecov
-        ? -1.3
-        : isDashingStreak
-          ? -2.75
-          : f.state === 'IDLE'
-            ? -2.42 + maulBob
-            : f.state === 'BLOCK'
-              ? -1.15
-              : f.state === 'WALK'
-                ? -2.3 + walkSway
-                : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
-                  ? 0.08
-                  : Math.atan2(dirY, dirX) - 0.14;
-    localBase = { x: pose.lHand.x - Math.cos(angle) * 18, y: pose.lHand.y - Math.sin(angle) * 18, z: rHand.z + 3 };
+    const angle =
+      customWeaponAngle !== undefined
+        ? customWeaponAngle
+        : isPlunge
+          ? 1.54
+          : isRecov
+            ? -1.3
+            : isDashingStreak
+              ? -2.75
+              : f.state === 'IDLE'
+                ? -0.28 + maulBob
+                : f.state === 'BLOCK'
+                  ? -1.15
+                  : f.state === 'WALK'
+                    ? -0.34 + walkSway
+                    : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
+                      ? 0.08
+                      : Math.atan2(dirY, dirX) - 0.14;
+    localBase = { x: rHand.x - Math.cos(angle) * 28, y: rHand.y - Math.sin(angle) * 28, z: rHand.z + 3 };
     localTip = { x: rHand.x + Math.cos(angle) * maulLen, y: rHand.y + Math.sin(angle) * maulLen, z: rHand.z + 7 };
   } else {
-    // Kagero / Custom Odachi Greatsword shouldered or cleaved downward
     const odachiLen = 98;
     const odachiBob = f.state === 'IDLE' ? Math.sin(f.stateFrame * 0.048 - 1.1) * 0.045 : 0;
-    const angle = isPlunge
-      ? 1.54
-      : isRecov
-        ? -1.25
-        : isDashingStreak
-          ? -2.78
-          : f.state === 'IDLE'
-            ? -2.55 + odachiBob
-            : f.state === 'BLOCK'
-              ? -1.1
-              : f.state === 'WALK'
-                ? -2.4 + walkSway
-                : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
-                  ? 0.12
-                  : Math.atan2(dirY, dirX) - 0.15;
+    const angle =
+      customWeaponAngle !== undefined
+        ? customWeaponAngle
+        : isPlunge
+          ? 1.54
+          : isRecov
+            ? -1.25
+            : isDashingStreak
+              ? -2.78
+              : f.state === 'IDLE'
+                ? -2.55 + odachiBob
+                : f.state === 'BLOCK'
+                  ? -1.1
+                  : f.state === 'WALK'
+                    ? -2.4 + walkSway
+                    : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
+                      ? 0.12
+                      : Math.atan2(dirY, dirX) - 0.15;
     localBase = { x: rHand.x - Math.cos(angle) * 18, y: rHand.y - Math.sin(angle) * 18, z: rHand.z + 2 };
     localTip = { x: rHand.x + Math.cos(angle) * odachiLen, y: rHand.y + Math.sin(angle) * odachiLen, z: rHand.z + 5 };
   }
@@ -1386,8 +1562,49 @@ export function solveFighterSkeleton(
     };
   };
 
+  let offhandBase: Vec3 | undefined;
+  let offhandTip: Vec3 | undefined;
+  if (wType === 'gun') {
+    const lHand = pose.lHand;
+    const lElbow = pose.lElbow;
+    const lAngle =
+      customOffhandAngle !== undefined
+        ? customOffhandAngle
+        : f.state === 'IDLE'
+          ? 2.02 - Math.sin(f.stateFrame * 0.068) * 0.04
+          : f.state === 'WALK'
+            ? 1.78 - walkSway * 0.7
+            : isDashingStreak
+              ? -2.75
+              : Math.atan2(lHand.y - lElbow.y, lHand.x - lElbow.x);
+    offhandBase = { x: lHand.x - Math.cos(lAngle) * 6, y: lHand.y - Math.sin(lAngle) * 6, z: lHand.z + 2 };
+    offhandTip = { x: lHand.x + Math.cos(lAngle) * 34, y: lHand.y + Math.sin(lAngle) * 34, z: lHand.z + 4 };
+  } else if (wType === 'gauntlets') {
+    const lHand = pose.lHand;
+    const lElbow = pose.lElbow;
+    const lAngle =
+      customOffhandAngle !== undefined
+        ? customOffhandAngle
+        : Math.atan2(lHand.y - lElbow.y, lHand.x - lElbow.x);
+    const lReach = f.state === 'IDLE' ? 38 : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' ? 58 : 48;
+    offhandBase = { x: lHand.x, y: lHand.y, z: lHand.z + 4 };
+    offhandTip = { x: lHand.x + Math.cos(lAngle) * lReach, y: lHand.y + Math.sin(lAngle) * lReach, z: lHand.z + 9 };
+  } else if (wType === 'cards') {
+    const lHand = pose.lHand;
+    const lElbow = pose.lElbow;
+    const lAngle =
+      customOffhandAngle !== undefined
+        ? customOffhandAngle
+        : Math.atan2(lHand.y - lElbow.y, lHand.x - lElbow.x);
+    const lReach = f.state === 'IDLE' ? 28 : 48;
+    offhandBase = { x: lHand.x, y: lHand.y, z: lHand.z + 2 };
+    offhandTip = { x: lHand.x + Math.cos(lAngle) * lReach, y: lHand.y + Math.sin(lAngle) * lReach, z: lHand.z + 6 };
+  }
+
   f.weaponBase = projPoint(localBase);
   f.weaponTip = projPoint(localTip);
+  f.offhandWeaponBase = offhandBase ? projPoint(offhandBase) : undefined;
+  f.offhandWeaponTip = offhandTip ? projPoint(offhandTip) : undefined;
 
   return { footPlantedL, footPlantedR };
 }
@@ -1407,7 +1624,7 @@ export function getFighterIdLabel(id: FighterId): string {
     case 'ignis':
       return 'Ignis';
     case 'caliber':
-      return 'Caliber';
+      return 'Crossfire';
     case 'sledge':
       return 'Sledge';
     case 'custom':

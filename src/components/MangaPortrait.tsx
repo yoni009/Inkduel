@@ -213,8 +213,9 @@ export const MangaPortrait: React.FC<MangaPortraitProps> = ({
       )}
       {fighterId === 'caliber' && (
         <g>
-          {/* Azure Flame Hair Plume + Hand-Cannon silhouette */}
+          {/* Azure Flame Hair Plume + Twin Pistols (White/Azure Hand-Cannon + Sleek Black Sidearm) */}
           <path d="M 30 19 Q 22 8 28 5 Q 32 12 36 7 Q 38 14 43 10 Q 44 19 39 24 Z" fill="#3B82F6" stroke="#0D0D0F" strokeWidth="1.5" />
+          <path d="M 10 51 L 26 48 L 28 55 L 18 57 L 16 64 L 11 63 Z" fill="#0D0D0F" stroke="#0D0D0F" strokeWidth="1.4" />
           <path d="M 42 46 L 73 40 L 70 53 L 45 56 Z" fill="#F8FAFC" stroke="#0D0D0F" strokeWidth="2" />
           <path d="M 48 47 L 66 44" stroke="#2563EB" strokeWidth="3.2" />
           <path d="M 24 76 Q 29 56 32 41 L 40 41 Q 42 56 40 76 Z" fill="#141416" stroke="#0D0D0F" strokeWidth="2.2" />

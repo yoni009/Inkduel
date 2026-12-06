@@ -1,5 +1,11 @@
 import { getMoveData, getMovePhase } from './moves';
-import { evaluateVictoryPose } from './poses';
+import { solveFighterSkeleton } from './poses';
+import {
+  drawExtendedVfxParticle,
+  drawSplineSmearTrail,
+  getFighterTrailPalette,
+  getSuperBannerAccent,
+} from './vfx';
 import {
   AABB,
   ALL_JOINTS,
@@ -25,6 +31,7 @@ export interface RenderContextData {
   blastBounds: { left: number; right: number; top: number; bottom: number };
   hurtboxes: [AABB[], AABB[]];
   hitboxes: [AABB | null, AABB | null];
+  secondaryHitboxes?: [AABB[], AABB[]];
   debugMode: boolean;
   screenFlash: number;
   slowMoActive: boolean;
@@ -104,6 +111,7 @@ export class MangaInkRenderer {
   private prevLastHitFrame = new Map<number, number>();
   private impactFramesLeft = 0;
   private impactWorldPt: Vec2 = { x: 0, y: -60 };
+  private impactAccentColor = '#C8232C';
   private backdropImageCache = new Map<string, HTMLImageElement>();
   private weatherPool: WeatherParticle[] = [];
   private lastWeatherTimeSec = -1;
@@ -241,7 +249,9 @@ export class MangaInkRenderer {
       if (f.lastHitFrame !== prevHit && f.lastHitFrame > 0) {
         this.prevLastHitFrame.set(f.slot, f.lastHitFrame);
         if (f.hitstopTimer >= 9 || data.screenFlash >= 0.2) {
-          this.impactFramesLeft = 2;
+          const attacker = data.fighters.find((other) => other.slot !== f.slot) ?? f;
+          this.impactAccentColor = getSuperBannerAccent(attacker.id).primary;
+          this.impactFramesLeft = attacker.state === 'ATTACK_SUPER' ? 3 : 2;
           this.impactWorldPt = {
             x: (f.joints.pelvis.worldX + f.joints.head.worldX) * 0.5,
             y: (f.joints.pelvis.worldY + f.joints.head.worldY) * 0.5,
@@ -307,10 +317,10 @@ export class MangaInkRenderer {
     // LAYER 1 & 2: Active Illustrated Manga Stage OR Procedural Moonlit Shrine Backdrop
     this.drawActiveStageOrSky(ctx, width, height, data.camera, timeSec, data.stage ?? null, bgParallax);
 
-    // Kokusen-Style 2-Frame Heavy Hit Impact Flash (behind characters, bursting from contact point)
+    // Kokusen-Style Heavy Hit Impact Flash (behind characters, bursting from contact point)
     if (isImpactFrame) {
       ctx.save();
-      ctx.fillStyle = impactStage === 2 ? 'rgba(13, 13, 15, 0.92)' : 'rgba(200, 35, 44, 0.34)';
+      ctx.fillStyle = impactStage >= 2 ? 'rgba(13, 13, 15, 0.92)' : 'rgba(200, 35, 44, 0.28)';
       ctx.fillRect(0, 0, width, height);
       const sx =
         width * 0.5 +
@@ -326,15 +336,16 @@ export class MangaInkRenderer {
         sy,
         width,
         height,
-        impactStage === 2 ? '#EFECE4' : '#0D0D0F',
-        impactStage === 2 ? '#C8232C' : '#FAF7F0'
+        impactStage >= 2 ? '#EFECE4' : '#0D0D0F',
+        impactStage >= 2 ? this.impactAccentColor : '#FAF7F0'
       );
       ctx.restore();
     } else if (data.superFlashActive) {
-      // Super Flash dramatic dark-ink contrast shift + speedlines
-      ctx.fillStyle = 'rgba(13, 13, 15, 0.84)';
+      const caster = data.fighters.find((ft) => ft.slot === data.superFlashCasterSlot);
+      const bannerAccent = caster ? getSuperBannerAccent(caster.id) : { primary: '#C8232C', secondary: '#EFECE4', bgAlpha: 'rgba(13, 13, 15, 0.84)' };
+      ctx.fillStyle = bannerAccent.bgAlpha;
       ctx.fillRect(0, 0, width, height);
-      this.drawMangaSpeedlines(ctx, width, height, '#EFECE4');
+      this.drawMangaSpeedlines(ctx, width, height, bannerAccent.secondary);
     }
 
     // WORLD SPACE (LAYER 3: Rooftop Stage, Banners, Shadows, Fighters, World Particles)
@@ -399,25 +410,26 @@ export class MangaInkRenderer {
     for (const f of data.fighters) {
       if (f.state !== 'KO') {
         if (data.superFlashActive && data.superFlashCasterSlot === f.slot) {
+          const superAcc = getSuperBannerAccent(f.id);
           ctx.save();
           const gx = f.x;
           const gy = f.y - 54;
-          const flare = ctx.createRadialGradient(gx, gy, 10, gx, gy, 155);
+          const flare = ctx.createRadialGradient(gx, gy, 10, gx, gy, 165);
           flare.addColorStop(0, 'rgba(255, 252, 245, 0.98)');
-          flare.addColorStop(0.42, 'rgba(200, 35, 44, 0.68)');
+          flare.addColorStop(0.42, `${superAcc.primary}B0`);
           flare.addColorStop(1, 'rgba(13, 13, 15, 0)');
           ctx.fillStyle = flare;
           ctx.beginPath();
-          ctx.arc(gx, gy, 155, 0, Math.PI * 2);
+          ctx.arc(gx, gy, 165, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.strokeStyle = '#EFECE4';
+          ctx.strokeStyle = superAcc.secondary;
           ctx.lineWidth = 2.4;
           for (let r = 0; r < 14; r++) {
             const ang = (r / 14) * Math.PI * 2 + (Date.now() % 400) * 0.002;
             ctx.beginPath();
             ctx.moveTo(gx + Math.cos(ang) * 32, gy + Math.sin(ang) * 32);
-            ctx.lineTo(gx + Math.cos(ang) * 128, gy + Math.sin(ang) * 128);
+            ctx.lineTo(gx + Math.cos(ang) * 132, gy + Math.sin(ang) * 132);
             ctx.stroke();
           }
           ctx.restore();
@@ -539,7 +551,7 @@ export class MangaInkRenderer {
   ): void {
     const timeSec = performance.now() * 0.001;
     if (victoryPose) {
-      evaluateVictoryPose(fighter, victoryPose, frame);
+      solveFighterSkeleton(fighter, () => 0, undefined, { id: victoryPose, frame });
     }
 
     ctx.save();
@@ -1594,80 +1606,15 @@ export class MangaInkRenderer {
   }
 
   private drawSmearTrail(ctx: CanvasRenderingContext2D, f: FighterRuntime): void {
-    if (f.smearTrail.length < 2) return;
-
-    ctx.save();
-    const pts = f.smearTrail;
     const isSuper = f.state === 'ATTACK_SUPER';
     const isHeavy = f.state.includes('HEAVY') || f.state === 'ATTACK_SPECIAL';
-    const vfx = f.cosmetics?.specialVfx ?? 'sumi_brush';
-
-    // Layer 1: Outer tapered calligraphy brush ribbon
-    ctx.beginPath();
-    ctx.moveTo(pts[0].baseX, pts[0].baseY);
-    for (let i = 0; i < pts.length; i++) {
-      ctx.lineTo(pts[i].tipX, pts[i].tipY);
+    const palette = getFighterTrailPalette(f);
+    if (f.smearTrail.length >= 2) {
+      drawSplineSmearTrail(ctx, f.smearTrail, palette, isHeavy, isSuper, 1);
     }
-    for (let i = pts.length - 1; i >= 0; i--) {
-      const t = i / (pts.length - 1);
-      const bx = pts[i].baseX + (pts[i].tipX - pts[i].baseX) * (1 - t * 0.82);
-      const by = pts[i].baseY + (pts[i].tipY - pts[i].baseY) * (1 - t * 0.82);
-      ctx.lineTo(bx, by);
+    if (f.offhandSmearTrail && f.offhandSmearTrail.length >= 2) {
+      drawSplineSmearTrail(ctx, f.offhandSmearTrail, palette, isHeavy, isSuper, 0.9);
     }
-    ctx.closePath();
-    ctx.fillStyle =
-      vfx === 'blood_moon_flare'
-        ? 'rgba(42, 8, 16, 0.94)'
-        : isSuper
-          ? 'rgba(13, 13, 15, 0.94)'
-          : 'rgba(13, 13, 15, 0.9)';
-    ctx.fill();
-
-    // Layer 2: Mid-arc flare (Crimson, Gold-Leaf, or Blood-Moon)
-    if (isHeavy || isSuper || vfx !== 'sumi_brush') {
-      ctx.beginPath();
-      for (let i = 0; i < pts.length; i++) {
-        const mx = pts[i].baseX + (pts[i].tipX - pts[i].baseX) * 0.94;
-        const my = pts[i].baseY + (pts[i].tipY - pts[i].baseY) * 0.94;
-        if (i === 0) ctx.moveTo(mx, my);
-        else ctx.lineTo(mx, my);
-      }
-      for (let i = pts.length - 1; i >= 1; i--) {
-        const mx = pts[i].baseX + (pts[i].tipX - pts[i].baseX) * 0.62;
-        const my = pts[i].baseY + (pts[i].tipY - pts[i].baseY) * 0.62;
-        ctx.lineTo(mx, my);
-      }
-      ctx.closePath();
-      ctx.fillStyle =
-        vfx === 'gold_leaf_arc'
-          ? 'rgba(245, 158, 11, 0.9)'
-          : vfx === 'blood_moon_flare'
-            ? 'rgba(220, 38, 38, 0.92)'
-            : f.id === 'caliber'
-              ? 'rgba(37, 99, 235, 0.88)'
-              : f.id === 'ignis'
-                ? 'rgba(249, 115, 22, 0.9)'
-                : 'rgba(200, 35, 44, 0.88)';
-      ctx.fill();
-    }
-
-    // Layer 3: Razor-sharp paper-white / gilded inner core slash arc
-    ctx.beginPath();
-    for (let i = 0; i < pts.length; i++) {
-      const mx = pts[i].baseX + (pts[i].tipX - pts[i].baseX) * 0.91;
-      const my = pts[i].baseY + (pts[i].tipY - pts[i].baseY) * 0.91;
-      if (i === 0) ctx.moveTo(mx, my);
-      else ctx.lineTo(mx, my);
-    }
-    for (let i = pts.length - 1; i >= 1; i--) {
-      const mx = pts[i].baseX + (pts[i].tipX - pts[i].baseX) * 0.54;
-      const my = pts[i].baseY + (pts[i].tipY - pts[i].baseY) * 0.54;
-      ctx.lineTo(mx, my);
-    }
-    ctx.closePath();
-    ctx.fillStyle = vfx === 'gold_leaf_arc' ? '#FEF3C7' : '#FDFBF7';
-    ctx.fill();
-    ctx.restore();
   }
 
   private drawChromaticAberration(ctx: CanvasRenderingContext2D, f: FighterRuntime, timeSec: number): void {
@@ -3316,8 +3263,12 @@ export class MangaInkRenderer {
     const trim = this.getWeaponSkinTrim(skin);
     const j = f.joints;
     const isAttacking = f.state.startsWith('ATTACK_');
+    const isGuarding = f.state === 'BLOCK' || f.state === 'PARRY_ACTIVE';
+    const isDashing = f.state === 'DASH';
+    const offBase = f.offhandWeaponBase ?? { x: j.lHand.worldX, y: j.lHand.worldY, z: j.lHand.worldZ };
+    const offTip = f.offhandWeaponTip ?? { x: j.lHand.worldX + f.facing * 36, y: j.lHand.worldY - 8, z: j.lHand.worldZ };
 
-    // Orbiting tarot / playing cards around Kard, fanning outward toward weaponTip on attack
+    // Orbiting tarot / playing cards around Kard, fanning dynamically from both hands on attack
     const cards = [
       { rank: '13', suit: '♥', red: true, offX: -24, offY: -86, rot: -0.25 },
       { rank: '14', suit: '♠', red: false, offX: 28, offY: -78, rot: 0.2 },
@@ -3326,26 +3277,56 @@ export class MangaInkRenderer {
       { rank: '12', suit: '♠', red: false, offX: 14, offY: -22, rot: 0.14 },
     ];
 
+    const mainAngle = Math.atan2(f.weaponTip.y - f.weaponBase.y, f.weaponTip.x - f.weaponBase.x);
+    const offAngle = Math.atan2(offTip.y - offBase.y, offTip.x - offBase.x);
+
     for (let i = 0; i < cards.length; i++) {
       const c = cards[i];
-      const bob = Math.sin(timeSec * 4.2 + i * 1.4) * 5;
+      const bob = Math.sin(timeSec * 4.2 + i * 1.4) * 4.5;
       let cx = f.x + c.offX * f.facing;
       let cy = f.y + c.offY + bob;
       let rot = c.rot * f.facing + Math.sin(timeSec * 2.6 + i) * 0.12;
+      let scale = 1.0;
 
-      if (isAttacking && i < 3) {
-        const lerpT = 0.58 + i * 0.18;
-        cx = j.rHand.worldX + (f.weaponTip.x - j.rHand.worldX) * lerpT;
-        cy = j.rHand.worldY + (f.weaponTip.y - j.rHand.worldY) * lerpT + (i - 1) * 11;
-        rot = Math.atan2(f.weaponTip.y - f.weaponBase.y, f.weaponTip.x - f.weaponBase.x) + (i - 1) * 0.22;
+      if (isAttacking) {
+        if (i < 3) {
+          const lerpT = 0.56 + i * 0.22;
+          const fanSpread = (i - 1) * 0.24;
+          const perpX = -Math.sin(mainAngle);
+          const perpY = Math.cos(mainAngle);
+          cx = j.rHand.worldX + (f.weaponTip.x - j.rHand.worldX) * lerpT + perpX * (i - 1) * 9;
+          cy = j.rHand.worldY + (f.weaponTip.y - j.rHand.worldY) * lerpT + perpY * (i - 1) * 9;
+          rot = mainAngle + fanSpread;
+          scale = f.state === 'ATTACK_SUPER' ? 1.18 : 1.08;
+        } else {
+          const idx = i - 3; // 0 or 1
+          const lerpT = 0.62 + idx * 0.26;
+          const fanSpread = (idx - 0.5) * 0.26;
+          const perpX = -Math.sin(offAngle);
+          const perpY = Math.cos(offAngle);
+          cx = j.lHand.worldX + (offTip.x - j.lHand.worldX) * lerpT + perpX * (idx - 0.5) * 9;
+          cy = j.lHand.worldY + (offTip.y - j.lHand.worldY) * lerpT + perpY * (idx - 0.5) * 9;
+          rot = offAngle + fanSpread;
+          scale = f.state === 'ATTACK_SUPER' ? 1.15 : 1.04;
+        }
+      } else if (isGuarding) {
+        const arcOff = (i - 2) * 14;
+        cx = j.pelvis.worldX + f.facing * (30 - Math.abs(i - 2) * 4);
+        cy = j.pelvis.worldY - 24 + arcOff;
+        rot = f.facing * 0.12 * (i - 2);
+      } else if (isDashing) {
+        cx = f.x - f.facing * (14 + i * 9);
+        cy = j.pelvis.worldY - 12 + (i - 2) * 10 + bob * 0.4;
+        rot = -f.facing * 0.42 + i * 0.15;
       }
 
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(rot);
+      ctx.scale(scale, scale);
       ctx.fillStyle = hitFlash ? '#C8232C' : '#FAF7F0';
-      ctx.strokeStyle = trim.accent ?? '#0D0D0F';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = f.state === 'ATTACK_SUPER' ? '#C8232C' : (trim.accent ?? '#0D0D0F');
+      ctx.lineWidth = f.state === 'ATTACK_SUPER' ? 1.9 : 1.6;
       ctx.fillRect(-7, -10, 14, 20);
       ctx.strokeRect(-7, -10, 14, 20);
 
@@ -3365,7 +3346,7 @@ export class MangaInkRenderer {
   private drawHandInkedGauntlets(
     ctx: CanvasRenderingContext2D,
     f: FighterRuntime,
-    shoulderMid: ProjectedJoint,
+    _shoulderMid: ProjectedJoint,
     timeSec: number,
     hitFlash: boolean,
     skin: WeaponSkinId = 'standard'
@@ -3374,18 +3355,22 @@ export class MangaInkRenderer {
     const j = f.joints;
     const isAttacking = f.state.startsWith('ATTACK_');
 
-    // Twin towering spectral claw-hands floating above shoulders or surging toward weaponTip on attack
+    // Twin towering spectral claw-hands driven directly from weaponTip (rHand) and offhandWeaponTip (lHand)
+    const offBase = f.offhandWeaponBase ?? { x: j.lHand.worldX, y: j.lHand.worldY, z: j.lHand.worldZ };
+    const offTip = f.offhandWeaponTip ?? { x: j.lHand.worldX + f.facing * 36, y: j.lHand.worldY - 12, z: j.lHand.worldZ };
     const hands = [
       {
-        x: isAttacking ? f.weaponTip.x : shoulderMid.worldX + f.facing * 42,
-        y: isAttacking ? f.weaponTip.y : shoulderMid.worldY - 12 + Math.sin(timeSec * 5.2) * 4,
+        x: f.weaponTip.x,
+        y: f.weaponTip.y + (isAttacking ? 0 : Math.sin(timeSec * 5.2) * 3),
+        rot: Math.atan2(f.weaponTip.y - f.weaponBase.y, f.weaponTip.x - f.weaponBase.x) * 0.22,
         scale: isAttacking ? 1.15 : 1.0,
         flip: f.facing,
       },
       {
-        x: isAttacking ? (f.weaponBase.x + f.weaponTip.x) * 0.5 : shoulderMid.worldX - f.facing * 44,
-        y: isAttacking ? (f.weaponBase.y + f.weaponTip.y) * 0.5 - 10 : shoulderMid.worldY - 16 + Math.cos(timeSec * 4.8) * 4,
-        scale: 0.92,
+        x: offTip.x,
+        y: offTip.y + (isAttacking ? 0 : Math.cos(timeSec * 4.8) * 3),
+        rot: Math.atan2(offTip.y - offBase.y, offTip.x - offBase.x) * 0.22,
+        scale: isAttacking ? 1.08 : 0.94,
         flip: -f.facing,
       },
     ];
@@ -3393,6 +3378,7 @@ export class MangaInkRenderer {
     for (const h of hands) {
       ctx.save();
       ctx.translate(h.x, h.y);
+      ctx.rotate(h.rot);
       ctx.scale(h.flip * h.scale, h.scale);
 
       const fireGrad = ctx.createLinearGradient(0, -26, 0, 22);
@@ -3453,26 +3439,62 @@ export class MangaInkRenderer {
       ctx.stroke();
       ctx.restore();
     }
+
+    // Flaming greave flares around ankles (faithful to Ignis sketch)
+    for (const ft of [j.lFoot, j.rFoot]) {
+      ctx.save();
+      ctx.fillStyle = hitFlash ? '#C8232C' : 'rgba(249, 115, 22, 0.78)';
+      ctx.strokeStyle = '#0D0D0F';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(ft.worldX - 8, ft.worldY);
+      ctx.lineTo(ft.worldX - 5, ft.worldY - 16);
+      ctx.lineTo(ft.worldX + 1, ft.worldY - 8);
+      ctx.lineTo(ft.worldX + 6, ft.worldY - 18);
+      ctx.lineTo(ft.worldX + 9, ft.worldY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private drawHandInkedGun(
     ctx: CanvasRenderingContext2D,
     f: FighterRuntime,
-    waistPt: Vec2,
+    _waistPt: Vec2,
     timeSec: number,
     hitFlash: boolean,
     skin: WeaponSkinId = 'standard'
   ): void {
     const trim = this.getWeaponSkinTrim(skin);
 
-    // 1. Hip Backup Holster Pistol (faithful to Gun sketch)
-    ctx.save();
-    ctx.translate(waistPt.x - f.facing * 8, waistPt.y + 4);
-    ctx.rotate(-0.45 * f.facing);
-    ctx.fillStyle = hitFlash ? '#C8232C' : '#0D0D0F';
-    ctx.fillRect(-3, -2, 10 * f.facing, 3.5);
-    ctx.fillRect(-3, 0, 3.5 * f.facing, 8);
-    ctx.restore();
+    // 1. Sleek Black Offhand Pistol articulated on lHand (offhandWeaponBase -> offhandWeaponTip)
+    if (f.offhandWeaponBase && f.offhandWeaponTip) {
+      const obx = f.offhandWeaponBase.x;
+      const oby = f.offhandWeaponBase.y;
+      const otx = f.offhandWeaponTip.x;
+      const oty = f.offhandWeaponTip.y;
+      const oAngle = Math.atan2(oty - oby, otx - obx);
+      const sidearmLen = Math.max(22, Math.min(36, Math.hypot(otx - obx, oty - oby)));
+      ctx.save();
+      ctx.translate(obx, oby);
+      ctx.rotate(oAngle);
+      // Grip
+      ctx.fillStyle = hitFlash ? '#C8232C' : '#181617';
+      ctx.strokeStyle = '#0D0D0F';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-3, -1, 8, 10);
+      ctx.strokeRect(-3, -1, 8, 10);
+      // Sleek matte-black slide
+      ctx.fillStyle = hitFlash ? '#C8232C' : '#0D0D0F';
+      ctx.fillRect(0, -5, sidearmLen, 8);
+      if (!hitFlash) {
+        ctx.fillStyle = trim.accent ?? '#3B82F6';
+        ctx.fillRect(4, -2.5, sidearmLen - 10, 2);
+      }
+      ctx.restore();
+    }
 
     // 2. Oversized White & Azure Cross Hand-Cannon anchored to weaponBase -> weaponTip
     const bx = f.weaponBase.x;
@@ -3604,6 +3626,11 @@ export class MangaInkRenderer {
       const alpha = Math.max(0, p.life / p.maxLife);
       ctx.save();
       ctx.globalAlpha = alpha;
+
+      if (drawExtendedVfxParticle(ctx, p)) {
+        ctx.restore();
+        continue;
+      }
 
       if (p.kind === 'ink') {
         ctx.fillStyle = p.color;
@@ -3832,6 +3859,20 @@ export class MangaInkRenderer {
           ctx.lineTo(tipX - Math.cos(a + 0.5) * 9, tipY - Math.sin(a + 0.5) * 9);
           ctx.stroke();
         }
+      }
+
+      const secBoxes = data.secondaryHitboxes?.[idx] ?? [];
+      if (secBoxes.length > 0) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(234, 88, 12, 0.22)';
+        ctx.strokeStyle = '#EA580C';
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.5;
+        for (const shb of secBoxes) {
+          ctx.fillRect(shb.x, shb.y, shb.w, shb.h);
+          ctx.strokeRect(shb.x, shb.y, shb.w, shb.h);
+        }
+        ctx.restore();
       }
 
       const fighter = data.fighters[idx];

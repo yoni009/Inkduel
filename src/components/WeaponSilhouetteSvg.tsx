@@ -60,11 +60,14 @@ export const WeaponSilhouetteSvg: React.FC<WeaponSilhouetteSvgProps> = ({
       )}
       {weaponType === 'gun' && (
         <g>
-          <path d="M 16 14 L 30 14 L 38 24 L 24 24 Z" fill="#0D0D0F" />
-          <path d="M 26 7 L 106 5 L 106 17 L 26 17 Z" fill="#FAF7F0" stroke="#0D0D0F" strokeWidth="2.2" />
-          <path d="M 52 7 L 60 7 L 60 17 L 52 17 Z" fill="#3B82F6" />
-          <path d="M 38 10.5 L 92 10.5 L 92 13.5 L 38 13.5 Z" fill="#3B82F6" />
-          <circle cx="99" cy="11" r="2.2" fill="#0D0D0F" />
+          {/* Sleek Black Offhand Pistol */}
+          <path d="M 8 17 L 36 16 L 36 22 L 19 22 L 16 28 L 9 28 Z" fill="#0D0D0F" />
+          {/* Oversized White & Azure-Cross Hand-Cannon */}
+          <path d="M 42 15 L 54 15 L 60 25 L 48 25 Z" fill="#0D0D0F" />
+          <path d="M 49 6 L 112 4 L 112 17 L 49 17 Z" fill="#FAF7F0" stroke="#0D0D0F" strokeWidth="2.2" />
+          <path d="M 72 6 L 79 6 L 79 17 L 72 17 Z" fill="#3B82F6" />
+          <path d="M 59 10 L 100 10 L 100 13 L 59 13 Z" fill="#3B82F6" />
+          <circle cx="106" cy="10.5" r="2.2" fill="#0D0D0F" />
         </g>
       )}
       {weaponType === 'sledge' && (
