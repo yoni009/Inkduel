@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Barlow Condensed', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #EFECE4;
+    color: #0D0D0F;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sketchpad-bg {
+  background-color: #EFECE4;
+  background-image:
+    radial-gradient(circle at 22% 18%, rgba(13, 13, 15, 0.03) 0%, transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(13, 13, 15, 0.04) 0%, transparent 50%),
+    linear-gradient(to right, rgba(13, 13, 15, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(13, 13, 15, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+}
+
+.clip-slash-panel {
+  clip-path: polygon(0 0, 100% 2.5%, 97.5% 100%, 1.5% 98%);
+}
+
+.clip-slash-panel-alt {
+  clip-path: polygon(2% 1.5%, 100% 0, 98.5% 98.5%, 0 100%);
+}
+
+.clip-slash-btn {
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.clip-manga-menu-item {
+  clip-path: polygon(0 0, 100% 4%, calc(100% - 18px) 100%, 0 96%);
+}
+
+.clip-manga-blade {
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+}
+
+.clip-manga-pedestal {
+  clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%);
+}
+
+.manga-hanko-stamp {
+  border: 2px solid #C8232C;
+  box-shadow: 0 0 0 1px rgba(200, 35, 44, 0.35);
+  transform: rotate(-4deg);
+}
+
+.writing-vertical-rl {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+}
+
+@keyframes hit-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-5px, 2px, 0); }
+  40% { transform: translate3d(5px, -3px, 0); }
+  60% { transform: translate3d(-4px, -1px, 0); }
+  80% { transform: translate3d(3px, 2px, 0); }
+}
+
+.animate-hit-shake {
+  animation: hit-shake 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes danger-tremble {
+  0%, 100% { transform: translate3d(0, 0, 0) skewX(-6deg); }
+  25% { transform: translate3d(-1.5px, 1px, 0) skewX(-6deg); }
+  50% { transform: translate3d(1.5px, -1px, 0) skewX(-6deg); }
+  75% { transform: translate3d(-1px, -0.5px, 0) skewX(-6deg); }
+}
+
+.animate-danger-tremble {
+  animation: danger-tremble 220ms infinite linear;
+}
+
+@keyframes callout-pop {
+  0% { transform: scale(0.55) rotate(-4deg); opacity: 0; }
+  65% { transform: scale(1.12) rotate(-1deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-2deg); opacity: 1; }
+}
+
+.animate-callout-pop {
+  animation: callout-pop 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes combo-pop {
+  0% { transform: scale(0.7) rotate(-2deg); opacity: 0.4; }
+  60% { transform: scale(1.1) rotate(-1deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-1deg); opacity: 1; }
+}
+
+.animate-combo-pop {
+  animation: combo-pop 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes super-flame {
+  0%, 100% {
+    box-shadow: 0 0 0 1px #FBBF24, 0 0 10px rgba(200, 35, 44, 0.85), 0 0 18px rgba(245, 158, 11, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 2px #FDE68A, 0 0 16px rgba(239, 68, 68, 1), 0 0 26px rgba(251, 191, 36, 0.85);
+  }
+}
+
+.super-ignited {
+  animation: super-flame 0.9s ease-in-out infinite;
+}
+
+@keyframes guard-low-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.48; }
+}
+
+.animate-guard-danger {
+  animation: guard-low-pulse 0.45s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-danger-tremble,
+  .super-ignited,
+  .animate-guard-danger {
+    animation: none;
+  }
+}

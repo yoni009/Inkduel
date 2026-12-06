@@ -1,0 +1,1199 @@
+import {
+  ALL_JOINTS,
+  FighterId,
+  FighterRuntime,
+  ProjectedJoint,
+  SkeletonPose,
+  Vec2,
+  Vec3,
+} from './types';
+
+export const THIGH_LEN = 31;
+export const SHIN_LEN = 32;
+export const UPPER_ARM_LEN = 23;
+export const FOREARM_LEN = 22;
+
+function v3(x: number, y: number, z: number): Vec3 {
+  return { x, y, z };
+}
+
+export function lerpVec3(a: Vec3, b: Vec3, t: number): Vec3 {
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    z: a.z + (b.z - a.z) * t,
+  };
+}
+
+export function lerpPose(a: SkeletonPose, b: SkeletonPose, t: number): SkeletonPose {
+  const clamped = Math.max(0, Math.min(1, t));
+  const out = {} as SkeletonPose;
+  for (const j of ALL_JOINTS) {
+    out[j] = lerpVec3(a[j], b[j], clamped);
+  }
+  return out;
+}
+
+export function solveTwoBoneIK(
+  hip: Vec3,
+  targetXY: Vec2,
+  len1: number,
+  len2: number,
+  bendDirX: number,
+  targetZ: number
+): { knee: Vec3; foot: Vec3 } {
+  const dx = targetXY.x - hip.x;
+  const dy = targetXY.y - hip.y;
+  const distSq = dx * dx + dy * dy;
+  const maxReach = len1 + len2 - 0.5;
+  const minReach = Math.abs(len1 - len2) + 1;
+  const dist = Math.max(minReach, Math.min(maxReach, Math.sqrt(distSq) || 0.001));
+
+  const cosAngle = Math.max(
+    -1,
+    Math.min(1, (len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist))
+  );
+  const angleOffset = Math.acos(cosAngle);
+  const baseAngle = Math.atan2(dy, dx);
+
+  const candA = baseAngle - angleOffset;
+  const candB = baseAngle + angleOffset;
+  const ax = Math.cos(candA);
+  const bx = Math.cos(candB);
+  const chosenAngle = ax * bendDirX >= bx * bendDirX ? candA : candB;
+
+  const kneeX = hip.x + Math.cos(chosenAngle) * len1;
+  const kneeY = hip.y + Math.sin(chosenAngle) * len1;
+
+  const footX = hip.x + (dx / (Math.sqrt(distSq) || 1)) * dist;
+  const footY = hip.y + (dy / (Math.sqrt(distSq) || 1)) * dist;
+
+  return {
+    knee: { x: kneeX, y: kneeY, z: (hip.z + targetZ) * 0.5 },
+    foot: { x: footX, y: footY, z: targetZ },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Improved Martial Combat Stances for All 4 Fighters + Defense / Tech / Ledge
+// ---------------------------------------------------------------------------
+
+/** Kuroblade: Low, wide-legged bladed assassin crouch (35deg torso lean, lead claw guard, sabre gripped low at hip) */
+export const POSE_IDLE_KURO: SkeletonPose = {
+  pelvis: v3(4, -35, 0),
+  head: v3(25, -77, 0),
+  lShoulder: v3(19, -62, -11),
+  lElbow: v3(37, -56, -13),
+  lHand: v3(49, -67, -7),
+  rShoulder: v3(12, -62, 11),
+  rElbow: v3(-9, -46, 15),
+  rHand: v3(-7, -34, 16),
+  lHip: v3(8, -35, -8),
+  lKnee: v3(36, -18, -10),
+  lFoot: v3(42, 0, -10),
+  rHip: v3(-4, -35, 8),
+  rKnee: v3(-23, -17, 10),
+  rFoot: v3(-40, 0, 10),
+};
+
+/** Grimveil: Tall, intimidating, slightly hunched reaper posture leaning on planted crescent scythe */
+export const POSE_IDLE_GRIM: SkeletonPose = {
+  pelvis: v3(-2, -48, 0),
+  head: v3(14, -95, 0),
+  lShoulder: v3(8, -81, -10),
+  lElbow: v3(22, -74, -12),
+  lHand: v3(18, -92, -8),
+  rShoulder: v3(2, -81, 10),
+  rElbow: v3(-12, -66, 13),
+  rHand: v3(-8, -56, 14),
+  lHip: v3(3, -48, -7),
+  lKnee: v3(24, -24, -8),
+  lFoot: v3(29, 0, -8),
+  rHip: v3(-6, -48, 7),
+  rKnee: v3(-18, -23, 9),
+  rFoot: v3(-26, 0, 9),
+};
+
+/** Onikaze: Sleek upright gale-spear martial stance with forward crane poise */
+export const POSE_IDLE_ONIKAZE: SkeletonPose = {
+  pelvis: v3(0, -47, 0),
+  head: v3(11, -98, 0),
+  lShoulder: v3(8, -81, -10),
+  lElbow: v3(28, -76, -12),
+  lHand: v3(36, -64, -8),
+  rShoulder: v3(3, -81, 10),
+  rElbow: v3(-14, -70, 14),
+  rHand: v3(8, -62, 13),
+  lHip: v3(4, -47, -7),
+  lKnee: v3(27, -24, -9),
+  lFoot: v3(33, 0, -9),
+  rHip: v3(-4, -47, 7),
+  rKnee: v3(-17, -25, 9),
+  rFoot: v3(-31, 0, 9),
+};
+
+/** Kagero: Wide heavy sumo-warrior stance with Odachi shouldered forward */
+export const POSE_IDLE_KAGERO: SkeletonPose = {
+  pelvis: v3(1, -40, 0),
+  head: v3(15, -88, 0),
+  lShoulder: v3(11, -71, -12),
+  lElbow: v3(29, -62, -16),
+  lHand: v3(36, -54, -14),
+  rShoulder: v3(5, -71, 12),
+  rElbow: v3(-14, -82, 14),
+  rHand: v3(-10, -94, 10),
+  lHip: v3(6, -40, -9),
+  lKnee: v3(33, -21, -12),
+  lFoot: v3(40, 0, -12),
+  rHip: v3(-6, -40, 9),
+  rKnee: v3(-26, -21, 12),
+  rFoot: v3(-40, 0, 12),
+};
+
+export const POSE_CROUCH: SkeletonPose = {
+  pelvis: v3(0, -32, 0),
+  head: v3(12, -74, 0),
+  lShoulder: v3(9, -58, -11),
+  lElbow: v3(24, -52, -17),
+  lHand: v3(32, -40, -15),
+  rShoulder: v3(4, -58, 11),
+  rElbow: v3(-16, -50, 17),
+  rHand: v3(-22, -38, 15),
+  lHip: v3(4, -32, -9),
+  lKnee: v3(30, -20, -14),
+  lFoot: v3(38, 0, -12),
+  rHip: v3(-4, -32, 9),
+  rKnee: v3(-28, -20, 14),
+  rFoot: v3(-36, 0, 12),
+};
+
+export const POSE_PARRY: SkeletonPose = {
+  pelvis: v3(0, -52, 0),
+  head: v3(4, -104, 0),
+  lShoulder: v3(4, -86, -10),
+  lElbow: v3(16, -102, -8),
+  lHand: v3(14, -124, -4),
+  rShoulder: v3(0, -86, 10),
+  rElbow: v3(14, -72, 12),
+  rHand: v3(20, -90, 9),
+  lHip: v3(2, -52, -6),
+  lKnee: v3(20, -46, -8),
+  lFoot: v3(6, -26, -7),
+  rHip: v3(-2, -52, 6),
+  rKnee: v3(4, -26, 6),
+  rFoot: v3(0, 0, 6),
+};
+
+export const POSE_BLOCK: SkeletonPose = {
+  pelvis: v3(-4, -39, 0),
+  head: v3(4, -84, 0),
+  lShoulder: v3(6, -69, -10),
+  lElbow: v3(25, -70, -8),
+  lHand: v3(29, -86, -2),
+  rShoulder: v3(-2, -69, 10),
+  rElbow: v3(16, -60, 12),
+  rHand: v3(24, -76, 6),
+  lHip: v3(4, -39, -8),
+  lKnee: v3(28, -22, -10),
+  lFoot: v3(36, 0, -10),
+  rHip: v3(-5, -39, 8),
+  rKnee: v3(-22, -20, 10),
+  rFoot: v3(-36, 0, 10),
+};
+
+export const POSE_GUARD_STUN: SkeletonPose = {
+  pelvis: v3(-4, -44, 0),
+  head: v3(-12, -90, 0),
+  lShoulder: v3(-4, -75, -10),
+  lElbow: v3(-16, -54, -14),
+  lHand: v3(-14, -36, -14),
+  rShoulder: v3(-8, -75, 10),
+  rElbow: v3(12, -56, 14),
+  rHand: v3(18, -38, 14),
+  lHip: v3(2, -44, -8),
+  lKnee: v3(20, -24, -10),
+  lFoot: v3(26, 0, -10),
+  rHip: v3(-5, -44, 8),
+  rKnee: v3(-18, -22, 10),
+  rFoot: v3(-28, 0, 10),
+};
+
+export const POSE_KNOCKDOWN: SkeletonPose = {
+  pelvis: v3(-8, -11, 0),
+  head: v3(-46, -13, 0),
+  lShoulder: v3(-30, -13, -10),
+  lElbow: v3(-36, -6, -14),
+  lHand: v3(-48, -4, -12),
+  rShoulder: v3(-32, -12, 10),
+  rElbow: v3(-16, -6, 14),
+  rHand: v3(-6, -4, 12),
+  lHip: v3(-4, -11, -7),
+  lKnee: v3(18, -11, -8),
+  lFoot: v3(38, -3, -8),
+  rHip: v3(-10, -11, 7),
+  rKnee: v3(12, -14, 8),
+  rFoot: v3(32, -3, 8),
+};
+
+export const POSE_TECH_ROLL: SkeletonPose = {
+  pelvis: v3(4, -24, 0),
+  head: v3(18, -42, 0),
+  lShoulder: v3(14, -36, -10),
+  lElbow: v3(26, -24, -12),
+  lHand: v3(18, -14, -10),
+  rShoulder: v3(10, -36, 10),
+  rElbow: v3(-2, -24, 12),
+  rHand: v3(8, -12, 10),
+  lHip: v3(4, -24, -7),
+  lKnee: v3(20, -18, -8),
+  lFoot: v3(12, -4, -8),
+  rHip: v3(0, -24, 7),
+  rKnee: v3(-12, -16, 8),
+  rFoot: v3(-20, -4, 8),
+};
+
+export const POSE_LEDGE_HANG: SkeletonPose = {
+  pelvis: v3(-8, 22, 0),
+  head: v3(0, -24, 0),
+  lShoulder: v3(0, -6, -9),
+  lElbow: v3(8, -18, -8),
+  lHand: v3(10, -26, -5),
+  rShoulder: v3(-4, -6, 9),
+  rElbow: v3(8, -16, 8),
+  rHand: v3(10, -26, 5),
+  lHip: v3(-6, 22, -6),
+  lKnee: v3(-2, 44, -7),
+  lFoot: v3(-12, 68, -7),
+  rHip: v3(-10, 22, 6),
+  rKnee: v3(-14, 46, 7),
+  rFoot: v3(-22, 70, 7),
+};
+
+export const POSE_DASH: SkeletonPose = {
+  pelvis: v3(12, -33, 0),
+  head: v3(44, -64, 0),
+  lShoulder: v3(32, -55, -10),
+  lElbow: v3(14, -49, -14),
+  lHand: v3(-12, -43, -15),
+  rShoulder: v3(25, -55, 10),
+  rElbow: v3(-2, -49, 14),
+  rHand: v3(-26, -45, 15),
+  lHip: v3(14, -33, -7),
+  lKnee: v3(40, -21, -8),
+  lFoot: v3(28, -5, -8),
+  rHip: v3(4, -33, 7),
+  rKnee: v3(-18, -22, 8),
+  rFoot: v3(-52, -11, 8),
+};
+
+export const POSE_AIR_DODGE: SkeletonPose = {
+  pelvis: v3(0, -46, 0),
+  head: v3(8, -88, 0),
+  lShoulder: v3(4, -74, -10),
+  lElbow: v3(16, -64, -12),
+  lHand: v3(10, -52, -10),
+  rShoulder: v3(-4, -74, 10),
+  rElbow: v3(-16, -62, 12),
+  rHand: v3(-10, -50, 10),
+  lHip: v3(4, -46, -7),
+  lKnee: v3(22, -42, -8),
+  lFoot: v3(12, -22, -8),
+  rHip: v3(-4, -46, 7),
+  rKnee: v3(-20, -40, 8),
+  rFoot: v3(-14, -20, 8),
+};
+
+export const POSE_WALL_SLIDE: SkeletonPose = {
+  pelvis: v3(2, -46, 0),
+  head: v3(6, -96, 0),
+  lShoulder: v3(6, -78, -10),
+  lElbow: v3(16, -94, -8),
+  lHand: v3(18, -110, -5),
+  rShoulder: v3(-2, -78, 10),
+  rElbow: v3(-14, -64, 12),
+  rHand: v3(-20, -52, 12),
+  lHip: v3(4, -46, -6),
+  lKnee: v3(20, -34, -8),
+  lFoot: v3(14, -10, -7),
+  rHip: v3(-2, -46, 6),
+  rKnee: v3(4, -22, 7),
+  rFoot: v3(8, 0, 7),
+};
+
+export const POSE_GROUND_POUND: SkeletonPose = {
+  pelvis: v3(0, -48, 0),
+  head: v3(6, -96, 0),
+  lShoulder: v3(4, -78, -10),
+  lElbow: v3(10, -58, -12),
+  lHand: v3(14, -36, -6),
+  rShoulder: v3(-4, -78, 10),
+  rElbow: v3(6, -54, 12),
+  rHand: v3(12, -32, 6),
+  lHip: v3(4, -48, -7),
+  lKnee: v3(18, -32, -8),
+  lFoot: v3(10, -10, -8),
+  rHip: v3(-4, -48, 7),
+  rKnee: v3(-14, -32, 8),
+  rFoot: v3(-8, -10, 8),
+};
+
+export const POSE_AIR_RISE: SkeletonPose = {
+  pelvis: v3(2, -52, 0),
+  head: v3(8, -104, 0),
+  lShoulder: v3(6, -86, -10),
+  lElbow: v3(-8, -106, -12),
+  lHand: v3(-18, -124, -10),
+  rShoulder: v3(2, -86, 10),
+  rElbow: v3(16, -72, 13),
+  rHand: v3(22, -58, 14),
+  lHip: v3(4, -52, -6),
+  lKnee: v3(28, -62, -7),
+  lFoot: v3(16, -30, -7),
+  rHip: v3(-2, -52, 6),
+  rKnee: v3(-10, -26, 7),
+  rFoot: v3(-18, -2, 7),
+};
+
+export const POSE_AIR_FALL: SkeletonPose = {
+  pelvis: v3(2, -50, 0),
+  head: v3(12, -98, 0),
+  lShoulder: v3(10, -82, -11),
+  lElbow: v3(20, -102, -15),
+  lHand: v3(26, -116, -14),
+  rShoulder: v3(4, -82, 11),
+  rElbow: v3(-12, -94, 15),
+  rHand: v3(-24, -82, 16),
+  lHip: v3(4, -50, -7),
+  lKnee: v3(24, -40, -8),
+  lFoot: v3(12, -12, -8),
+  rHip: v3(-2, -50, 7),
+  rKnee: v3(-16, -30, 8),
+  rFoot: v3(-30, -6, 8),
+};
+
+export const POSE_LIGHT_1: SkeletonPose = {
+  pelvis: v3(6, -45, 0),
+  head: v3(16, -94, 0),
+  lShoulder: v3(12, -78, -10),
+  lElbow: v3(34, -78, -8),
+  lHand: v3(54, -78, -5),
+  rShoulder: v3(6, -78, 10),
+  rElbow: v3(-10, -64, 12),
+  rHand: v3(8, -58, 12),
+  lHip: v3(8, -45, -7),
+  lKnee: v3(30, -24, -8),
+  lFoot: v3(38, 0, -8),
+  rHip: v3(0, -45, 7),
+  rKnee: v3(-18, -22, 8),
+  rFoot: v3(-36, 0, 8),
+};
+
+export const POSE_LIGHT_2: SkeletonPose = {
+  pelvis: v3(8, -44, 0),
+  head: v3(18, -90, 0),
+  lShoulder: v3(12, -74, -10),
+  lElbow: v3(-6, -64, -14),
+  lHand: v3(-18, -56, -14),
+  rShoulder: v3(16, -74, 10),
+  rElbow: v3(36, -72, 6),
+  rHand: v3(56, -74, 2),
+  lHip: v3(10, -44, -7),
+  lKnee: v3(32, -23, -8),
+  lFoot: v3(40, 0, -8),
+  rHip: v3(0, -44, 7),
+  rKnee: v3(-20, -22, 8),
+  rFoot: v3(-38, 0, 8),
+};
+
+export const POSE_LIGHT_3: SkeletonPose = {
+  pelvis: v3(8, -48, 0),
+  head: v3(12, -98, 0),
+  lShoulder: v3(10, -80, -10),
+  lElbow: v3(-8, -68, -14),
+  lHand: v3(-22, -58, -14),
+  rShoulder: v3(12, -80, 10),
+  rElbow: v3(28, -98, 6),
+  rHand: v3(44, -118, 2),
+  lHip: v3(10, -48, -7),
+  lKnee: v3(30, -28, -8),
+  lFoot: v3(36, -2, -8),
+  rHip: v3(0, -48, 7),
+  rKnee: v3(-18, -26, 8),
+  rFoot: v3(-34, 0, 8),
+};
+
+export const POSE_UP_TILT: SkeletonPose = {
+  pelvis: v3(0, -48, 0),
+  head: v3(-8, -96, 0),
+  lShoulder: v3(-4, -80, -10),
+  lElbow: v3(-16, -66, -14),
+  lHand: v3(-24, -52, -14),
+  rShoulder: v3(2, -80, 10),
+  rElbow: v3(14, -100, 8),
+  rHand: v3(22, -120, 4),
+  lHip: v3(4, -48, -7),
+  lKnee: v3(28, -74, -6),
+  lFoot: v3(52, -100, -4),
+  rHip: v3(-2, -48, 7),
+  rKnee: v3(-10, -25, 7),
+  rFoot: v3(-18, 0, 7),
+};
+
+export const POSE_DOWN_TILT: SkeletonPose = {
+  pelvis: v3(12, -28, 0),
+  head: v3(34, -58, 0),
+  lShoulder: v3(28, -50, -10),
+  lElbow: v3(8, -46, -14),
+  lHand: v3(-14, -44, -14),
+  rShoulder: v3(30, -50, 10),
+  rElbow: v3(50, -48, 6),
+  rHand: v3(68, -46, 4),
+  lHip: v3(16, -28, -7),
+  lKnee: v3(36, -18, -8),
+  lFoot: v3(44, 0, -8),
+  rHip: v3(4, -28, 7),
+  rKnee: v3(-26, -14, 8),
+  rFoot: v3(-54, 0, 8),
+};
+
+export const POSE_HEAVY_WINDUP: SkeletonPose = {
+  pelvis: v3(-6, -38, 0),
+  head: v3(0, -84, 0),
+  lShoulder: v3(-2, -68, -11),
+  lElbow: v3(-14, -90, -10),
+  lHand: v3(-22, -110, -4),
+  rShoulder: v3(-6, -68, 11),
+  rElbow: v3(-22, -88, 10),
+  rHand: v3(-32, -108, 4),
+  lHip: v3(0, -38, -9),
+  lKnee: v3(26, -20, -11),
+  lFoot: v3(34, 0, -11),
+  rHip: v3(-8, -38, 9),
+  rKnee: v3(-28, -20, 11),
+  rFoot: v3(-36, 0, 11),
+};
+
+export const POSE_HEAVY_STRIKE: SkeletonPose = {
+  pelvis: v3(14, -38, 0),
+  head: v3(38, -76, 0),
+  lShoulder: v3(28, -64, -11),
+  lElbow: v3(4, -60, -15),
+  lHand: v3(-22, -58, -15),
+  rShoulder: v3(32, -64, 11),
+  rElbow: v3(52, -58, 7),
+  rHand: v3(70, -50, 2),
+  lHip: v3(18, -38, -7),
+  lKnee: v3(40, -24, -8),
+  lFoot: v3(36, 0, -8),
+  rHip: v3(8, -38, 7),
+  rKnee: v3(-20, -18, 8),
+  rFoot: v3(-50, 0, 8),
+};
+
+export const POSE_HITSTUN: SkeletonPose = {
+  pelvis: v3(-4, -46, 0),
+  head: v3(-22, -92, 0),
+  lShoulder: v3(-12, -76, -11),
+  lElbow: v3(-24, -66, -16),
+  lHand: v3(-36, -54, -16),
+  rShoulder: v3(-14, -76, 11),
+  rElbow: v3(6, -66, 16),
+  rHand: v3(18, -54, 16),
+  lHip: v3(0, -46, -7),
+  lKnee: v3(16, -26, -8),
+  lFoot: v3(22, -4, -8),
+  rHip: v3(-6, -46, 7),
+  rKnee: v3(-20, -24, 8),
+  rFoot: v3(-30, 0, 8),
+};
+
+function getIdleBase(f: FighterRuntime): SkeletonPose {
+  if (f.id === 'custom' && f.customSpec) {
+    const s = f.customSpec;
+    const base =
+      s.weaponType === 'scythe'
+        ? POSE_IDLE_GRIM
+        : s.weaponType === 'naginata'
+          ? POSE_IDLE_ONIKAZE
+          : s.weaponType === 'odachi'
+            ? POSE_IDLE_KAGERO
+            : POSE_IDLE_KURO;
+    const adapted = lerpPose(base, base, 0);
+    const leanPx = (s.torsoLeanDeg - 15) * 0.42;
+    const cogDelta = (1 - s.cogHeightRatio) * 14;
+    adapted.pelvis = v3(adapted.pelvis.x, adapted.pelvis.y + cogDelta, adapted.pelvis.z);
+    adapted.lHip = v3(adapted.lHip.x, adapted.lHip.y + cogDelta, adapted.lHip.z);
+    adapted.rHip = v3(adapted.rHip.x, adapted.rHip.y + cogDelta, adapted.rHip.z);
+    adapted.lFoot = v3(adapted.lFoot.x * s.stanceWidthScale, 0, adapted.lFoot.z);
+    adapted.rFoot = v3(adapted.rFoot.x * s.stanceWidthScale, 0, adapted.rFoot.z);
+    adapted.head = v3(adapted.head.x + leanPx, adapted.head.y + cogDelta * 0.8, adapted.head.z);
+    adapted.lShoulder = v3(adapted.lShoulder.x + leanPx * 0.7, adapted.lShoulder.y + cogDelta * 0.85, adapted.lShoulder.z);
+    adapted.rShoulder = v3(adapted.rShoulder.x + leanPx * 0.7, adapted.rShoulder.y + cogDelta * 0.85, adapted.rShoulder.z);
+    return adapted;
+  }
+
+  switch (f.id) {
+    case 'kuroblade':
+      return POSE_IDLE_KURO;
+    case 'grimveil':
+      return POSE_IDLE_GRIM;
+    case 'onikaze':
+      return POSE_IDLE_ONIKAZE;
+    case 'kagero':
+      return POSE_IDLE_KAGERO;
+    case 'custom':
+      return POSE_IDLE_KURO;
+  }
+}
+
+export function evaluateLocalPose(
+  f: FighterRuntime,
+  moveTimings?: { startup: number; active: number; recovery: number }
+): SkeletonPose {
+  const idleBase = getIdleBase(f);
+  const t = f.stateFrame;
+
+  switch (f.state) {
+    case 'IDLE': {
+      const p = lerpPose(idleBase, idleBase, 0);
+
+      if (f.id === 'kuroblade') {
+        // Agile Iaido Stance: rhythmic knee bounce + phased shoulder breathing + forward weight shift
+        const bounce = Math.sin(t * 0.095) * 3.1;
+        const shoulderWave = Math.sin(t * 0.095 - 0.75) * 2.5;
+        const headWave = Math.sin(t * 0.095 - 1.35) * 1.9;
+        const weightShift = Math.cos(t * 0.0475) * 2.4;
+
+        p.pelvis = v3(p.pelvis.x + weightShift, p.pelvis.y + bounce, p.pelvis.z);
+        p.lHip = v3(p.lHip.x + weightShift, p.lHip.y + bounce, p.lHip.z);
+        p.rHip = v3(p.rHip.x + weightShift, p.rHip.y + bounce, p.rHip.z);
+        p.lShoulder = v3(p.lShoulder.x + weightShift * 0.8, p.lShoulder.y + shoulderWave, p.lShoulder.z);
+        p.rShoulder = v3(p.rShoulder.x + weightShift * 0.8, p.rShoulder.y + shoulderWave, p.rShoulder.z);
+        p.head = v3(p.head.x + weightShift * 0.9 + Math.sin(t * 0.0475) * 1.2, p.head.y + headWave, p.head.z);
+        // Lead claw hand poised forward with alert micro-twitch
+        p.lElbow = v3(p.lElbow.x + weightShift * 0.6, p.lElbow.y + shoulderWave * 0.85, p.lElbow.z);
+        p.lHand = v3(p.lHand.x + Math.sin(t * 0.095 - 1.6) * 2.4, p.lHand.y + headWave * 0.9, p.lHand.z);
+        // Right sabre-grip hand resting low at hip
+        p.rElbow = v3(p.rElbow.x + weightShift * 0.5, p.rElbow.y + bounce * 0.65, p.rElbow.z);
+        p.rHand = v3(p.rHand.x + weightShift * 0.4, p.rHand.y + bounce * 0.75, p.rHand.z);
+      } else if (f.id === 'grimveil') {
+        // Heavy Crescent Scythe Reaper Posture: ominous slow breathing + torso sway + shaft lean
+        const breath = Math.sin(t * 0.052) * 2.8;
+        const torsoSway = Math.sin(t * 0.026) * 3.4;
+        const shoulderHeave = Math.sin(t * 0.052 - 0.85) * 2.6;
+
+        p.pelvis = v3(p.pelvis.x + torsoSway * 0.45, p.pelvis.y + breath * 0.38, p.pelvis.z);
+        p.lHip = v3(p.lHip.x + torsoSway * 0.45, p.lHip.y + breath * 0.38, p.lHip.z);
+        p.rHip = v3(p.rHip.x + torsoSway * 0.45, p.rHip.y + breath * 0.38, p.rHip.z);
+        p.lShoulder = v3(p.lShoulder.x + torsoSway * 0.8, p.lShoulder.y + shoulderHeave, p.lShoulder.z);
+        p.rShoulder = v3(p.rShoulder.x + torsoSway * 0.8, p.rShoulder.y + shoulderHeave, p.rShoulder.z);
+        p.head = v3(p.head.x + torsoSway * 1.1, p.head.y + Math.sin(t * 0.052 - 1.45) * 2.4, p.head.z);
+        // Left hand planted high on scythe shaft, right hand resting near mid shaft
+        p.lElbow = v3(p.lElbow.x + torsoSway * 0.55, p.lElbow.y + shoulderHeave * 0.6, p.lElbow.z);
+        p.lHand = v3(p.lHand.x + Math.sin(t * 0.052 - 1.2) * 1.8, p.lHand.y + shoulderHeave * 0.4, p.lHand.z);
+        p.rElbow = v3(p.rElbow.x + torsoSway * 0.5, p.rElbow.y + breath * 0.55, p.rElbow.z);
+        p.rHand = v3(p.rHand.x + torsoSway * 0.6, p.rHand.y + breath * 0.55, p.rHand.z);
+      } else if (f.id === 'onikaze') {
+        // Agile Naginata Lancer: poised vertical spring + wind sway + wrist poise
+        const bob = Math.sin(t * 0.082) * 2.6;
+        const sway = Math.cos(t * 0.041) * 2.8;
+        p.pelvis = v3(p.pelvis.x + sway * 0.5, p.pelvis.y + bob * 0.5, p.pelvis.z);
+        p.lHip = v3(p.lHip.x + sway * 0.45, p.lHip.y + bob * 0.45, p.lHip.z);
+        p.rHip = v3(p.rHip.x + sway * 0.45, p.rHip.y + bob * 0.45, p.rHip.z);
+        p.head = v3(p.head.x + sway, p.head.y + Math.sin(t * 0.082 - 1.1) * 2.2, p.head.z);
+        p.lShoulder = v3(p.lShoulder.x + sway * 0.7, p.lShoulder.y + bob * 0.75, p.lShoulder.z);
+        p.rShoulder = v3(p.rShoulder.x + sway * 0.7, p.rShoulder.y + bob * 0.75, p.rShoulder.z);
+        p.lElbow = v3(p.lElbow.x + sway * 0.75, p.lElbow.y + Math.sin(t * 0.082 - 1.2) * 2.3, p.lElbow.z);
+        p.rElbow = v3(p.rElbow.x + sway * 0.65, p.rElbow.y + Math.sin(t * 0.082 - 0.7) * 2.0, p.rElbow.z);
+        p.lHand = v3(p.lHand.x + sway * 0.9, p.lHand.y + Math.sin(t * 0.082 - 1.5) * 2.8, p.lHand.z);
+        p.rHand = v3(p.rHand.x + sway * 0.8, p.rHand.y + Math.sin(t * 0.082 - 0.9) * 2.2, p.rHand.z);
+      } else if (f.id === 'kagero') {
+        // Heavy Sumo Colossus: slow deep chest heave + subtle shouldered Odachi shift
+        const heave = Math.sin(t * 0.048) * 2.4;
+        const shift = Math.sin(t * 0.024) * 2.0;
+        p.pelvis = v3(p.pelvis.x + shift, p.pelvis.y + heave * 0.45, p.pelvis.z);
+        p.lHip = v3(p.lHip.x + shift * 0.85, p.lHip.y + heave * 0.45, p.lHip.z);
+        p.rHip = v3(p.rHip.x + shift * 0.85, p.rHip.y + heave * 0.45, p.rHip.z);
+        p.head = v3(p.head.x + shift * 0.7, p.head.y + heave * 0.8, p.head.z);
+        p.lShoulder = v3(p.lShoulder.x + shift * 0.6, p.lShoulder.y + heave * 0.9, p.lShoulder.z);
+        p.rShoulder = v3(p.rShoulder.x + shift * 0.6, p.rShoulder.y + heave * 0.9, p.rShoulder.z);
+        p.lElbow = v3(p.lElbow.x + shift * 0.7, p.lElbow.y + heave * 0.7, p.lElbow.z);
+        p.rElbow = v3(p.rElbow.x + shift * 0.55, p.rElbow.y + Math.sin(t * 0.048 - 0.6) * 2.1, p.rElbow.z);
+        p.rHand = v3(p.rHand.x + shift * 0.5, p.rHand.y + Math.sin(t * 0.048 - 1.0) * 2.2, p.rHand.z);
+        p.lHand = v3(p.lHand.x + shift * 0.8, p.lHand.y + heave * 0.5, p.lHand.z);
+      } else {
+        // Custom Uploaded Fighter: proportion-driven bob speed, torso lean sway, and weapon poise
+        const speed = f.customSpec?.bobSpeed ?? 0.08;
+        const amp = 2.0 + (1.2 - (f.customSpec?.limbBulkScale ?? 1.0)) * 2.2;
+        const bob = Math.sin(t * speed) * amp;
+        const sway = Math.sin(t * speed * 0.5) * (1.8 + Math.abs(f.customSpec?.torsoLeanDeg ?? 18) * 0.08);
+        p.pelvis = v3(p.pelvis.x + sway * 0.45, p.pelvis.y + bob * 0.5, p.pelvis.z);
+        p.head = v3(p.head.x + sway, p.head.y + Math.sin(t * speed - 1.1) * amp, p.head.z);
+        p.lShoulder = v3(p.lShoulder.x + sway * 0.7, p.lShoulder.y + Math.sin(t * speed - 0.65) * amp * 0.85, p.lShoulder.z);
+        p.rShoulder = v3(p.rShoulder.x + sway * 0.7, p.rShoulder.y + Math.sin(t * speed - 0.65) * amp * 0.85, p.rShoulder.z);
+        p.lHand = v3(p.lHand.x + sway * 0.8, p.lHand.y + Math.sin(t * speed - 1.4) * amp, p.lHand.z);
+        p.rHand = v3(p.rHand.x + sway * 0.5, p.rHand.y + Math.sin(t * speed - 0.9) * amp * 0.8, p.rHand.z);
+      }
+      return p;
+    }
+
+    case 'WALK': {
+      const speedRatio = Math.min(1.22, Math.max(0.36, Math.abs(f.vx) / 6.0));
+      const phase = f.walkPhase;
+      const sL = Math.sin(phase);
+      const cL = Math.cos(phase);
+      const sR = -sL;
+      const cR = -cL;
+
+      // Athletic lowered running center-of-mass + stronger forward sprint lean
+      const baseHipY = f.id === 'grimveil' ? -46 : f.id === 'onikaze' ? -45 : f.id === 'kagero' ? -40 : -41;
+      const hipBob = Math.cos(phase * 2) * 3.0 * speedRatio;
+      const hipY = baseHipY + hipBob;
+
+      const strideLen = (f.id === 'kagero' ? 26 : 31) * speedRatio;
+      const liftAmp = (f.id === 'kagero' ? 14 : 18) * speedRatio;
+      const liftL = cL > 0 ? Math.pow(cL, 0.72) * liftAmp : 0;
+      const liftR = cR > 0 ? Math.pow(cR, 0.72) * liftAmp : 0;
+
+      const lean = (f.id === 'kagero' ? 12.0 : 18.5) * speedRatio;
+      const torsoHeight = f.id === 'grimveil' ? 33 : f.id === 'kagero' ? 29 : 31;
+      const shoulderY = hipY - torsoHeight;
+      const shoulderTwist = sL * 5.6 * speedRatio;
+
+      const p = lerpPose(idleBase, idleBase, 0);
+      p.pelvis = v3(lean * 0.35, hipY, 0);
+      p.lHip = v3(lean * 0.35 + 4, hipY, -7);
+      p.rHip = v3(lean * 0.35 - 4, hipY, 7);
+
+      p.lShoulder = v3(lean * 0.88 + 3 - shoulderTwist, shoulderY, -10);
+      p.rShoulder = v3(lean * 0.88 - 2 + shoulderTwist, shoulderY, 10);
+      p.head = v3(lean + 7, shoulderY - 15 + Math.cos(phase * 2 - 0.5) * 1.3, 0);
+
+      // Stance foot drives powerfully backward while swing knee drives upward
+      p.lFoot = v3(sL * strideLen, -liftL, -9);
+      p.rFoot = v3(sR * strideLen, -liftR, 9);
+      p.lKnee = v3(sL * strideLen * 0.54 + 13, hipY * 0.52 - liftL * 0.55, -9);
+      p.rKnee = v3(sR * strideLen * 0.54 + 13, hipY * 0.52 - liftR * 0.55, 9);
+
+      // Athletic sprint pump on lead hand & poised back-swept weapon hand
+      p.lElbow = v3(p.lShoulder.x + 2 - sL * 12 * speedRatio, shoulderY + 16 - Math.max(0, -sL) * 4, -12);
+      p.lHand = v3(p.lShoulder.x + 15 - sL * 19 * speedRatio, shoulderY + 21 - Math.max(0, -sL) * 7, -10);
+      p.rElbow = v3(p.rShoulder.x - 9 + sL * 7 * speedRatio, shoulderY + 16 - Math.max(0, sL) * 3, 13);
+      p.rHand = v3(p.rShoulder.x - 16 + sL * 10 * speedRatio, shoulderY + 22 - Math.max(0, sL) * 4, 14);
+
+      // Weighted heel-plant pivot crouch & shoulder twist on sharp turnarounds
+      const yawTurnMag = Math.min(1, Math.abs(f.targetYaw - f.yawAngle) / 1.4);
+      const turnWeight = Math.max(f.turnTimer / 7, yawTurnMag * 0.7);
+      if (turnWeight > 0.05) {
+        const pivotDip = 5.5 * turnWeight;
+        p.pelvis = v3(p.pelvis.x - 5 * turnWeight, p.pelvis.y + pivotDip, p.pelvis.z);
+        p.lHip = v3(p.lHip.x - 4 * turnWeight, p.lHip.y + pivotDip, p.lHip.z);
+        p.rHip = v3(p.rHip.x - 4 * turnWeight, p.rHip.y + pivotDip, p.rHip.z);
+        p.lShoulder = v3(p.lShoulder.x - 7 * turnWeight, p.lShoulder.y + pivotDip * 0.75, p.lShoulder.z - 2 * turnWeight);
+        p.rShoulder = v3(p.rShoulder.x - 6 * turnWeight, p.rShoulder.y + pivotDip * 0.75, p.rShoulder.z + 2 * turnWeight);
+        p.head = v3(p.head.x - 6 * turnWeight, p.head.y + pivotDip * 0.65, p.head.z);
+        p.lFoot = v3(18 * turnWeight + p.lFoot.x * (1 - 0.5 * turnWeight), 0, -9);
+        p.rFoot = v3(-26 * turnWeight + p.rFoot.x * (1 - 0.5 * turnWeight), 0, 9);
+      }
+      return p;
+    }
+
+    case 'CROUCH':
+      return lerpPose(idleBase, POSE_CROUCH, Math.min(1, f.stateFrame / 5));
+
+    case 'JUMP_SQUAT':
+      return lerpPose(idleBase, POSE_CROUCH, 0.85);
+
+    case 'AIRBORNE': {
+      const fallBlend = Math.max(0, Math.min(1, (f.vy + 5.5) / 12.5));
+      return lerpPose(POSE_AIR_RISE, POSE_AIR_FALL, fallBlend);
+    }
+
+    case 'DASH': {
+      const sf = f.stateFrame;
+      if (sf <= 2) {
+        return lerpPose(POSE_CROUCH, POSE_DASH, sf / 2);
+      }
+      if (sf <= 8) {
+        const p = lerpPose(POSE_DASH, POSE_DASH, 0);
+        const streakPulse = Math.sin((sf - 2) * 1.25);
+        p.pelvis = v3(p.pelvis.x + 3, p.pelvis.y + streakPulse * 1.6, 0);
+        p.head = v3(p.head.x + 4, p.head.y + streakPulse * 1.2, 0);
+        p.lFoot = v3(p.lFoot.x + streakPulse * 4.5, p.lFoot.y - Math.abs(streakPulse) * 2.2, -8);
+        p.rFoot = v3(p.rFoot.x - streakPulse * 3.5, p.rFoot.y + streakPulse * 2.2, 8);
+        return p;
+      }
+      const brakePose: SkeletonPose = {
+        ...POSE_DASH,
+        pelvis: v3(4, -36, 0),
+        head: v3(18, -77, 0),
+        lShoulder: v3(14, -66, -10),
+        rShoulder: v3(8, -66, 10),
+        lElbow: v3(28, -59, -12),
+        lHand: v3(38, -54, -10),
+        rElbow: v3(-10, -56, 13),
+        rHand: v3(-16, -46, 14),
+        lHip: v3(8, -36, -8),
+        lKnee: v3(30, -20, -9),
+        lFoot: v3(38, 0, -9),
+        rHip: v3(-4, -36, 8),
+        rKnee: v3(-16, -20, 9),
+        rFoot: v3(-34, 0, 9),
+      };
+      const u = Math.min(1, (sf - 8) / 4);
+      return lerpPose(brakePose, idleBase, u * u * (3 - 2 * u));
+    }
+
+    case 'AIR_DODGE':
+      return POSE_AIR_DODGE;
+
+    case 'WALL_SLIDE':
+      return POSE_WALL_SLIDE;
+
+    case 'PARRY_ACTIVE':
+      return POSE_PARRY;
+
+    case 'BLOCK':
+      return lerpPose(POSE_BLOCK, POSE_CROUCH, 0.25);
+
+    case 'GUARD_STUN': {
+      // Dizzy stagger sway animation
+      const sway = Math.sin(f.stateFrame * 0.24) * 9;
+      const p = lerpPose(POSE_GUARD_STUN, POSE_GUARD_STUN, 0);
+      p.head = v3(p.head.x + sway, p.head.y + Math.cos(f.stateFrame * 0.36) * 2.5, p.head.z);
+      p.lShoulder = v3(p.lShoulder.x + sway * 0.6, p.lShoulder.y, p.lShoulder.z);
+      p.rShoulder = v3(p.rShoulder.x + sway * 0.6, p.rShoulder.y, p.rShoulder.z);
+      p.lHand = v3(p.lHand.x + sway * 0.9, p.lHand.y, p.lHand.z);
+      p.rHand = v3(p.rHand.x - sway * 0.9, p.rHand.y, p.rHand.z);
+      return p;
+    }
+
+    case 'KNOCKDOWN': {
+      if (f.stateFrame < 6) {
+        return lerpPose(POSE_HITSTUN, POSE_KNOCKDOWN, f.stateFrame / 6);
+      }
+      // Smooth athletic wake-up rise in final 12 frames (push off hand -> crouch coil -> stance)
+      if (f.stateFrame >= 26) {
+        const riseT = Math.min(1, (f.stateFrame - 26) / 12);
+        const eased = riseT * riseT * (3 - 2 * riseT);
+        if (riseT < 0.6) {
+          return lerpPose(POSE_KNOCKDOWN, POSE_CROUCH, riseT / 0.6);
+        }
+        return lerpPose(POSE_CROUCH, idleBase, (eased - 0.36) / 0.64);
+      }
+      return POSE_KNOCKDOWN;
+    }
+
+    case 'TECH_ROLL': {
+      const u = Math.min(1, f.stateFrame / 16);
+      if (u < 0.62) {
+        const p = lerpPose(POSE_TECH_ROLL, POSE_CROUCH, u / 0.62);
+        const tuck = Math.sin((u / 0.62) * Math.PI) * 6;
+        p.head = v3(p.head.x + tuck, p.head.y + 4, p.head.z);
+        return p;
+      }
+      return lerpPose(POSE_CROUCH, idleBase, (u - 0.62) / 0.38);
+    }
+
+    case 'GETUP_ATTACK': {
+      const s = moveTimings?.startup ?? 6;
+      const a = moveTimings?.active ?? 5;
+      if (f.stateFrame < s) return lerpPose(POSE_KNOCKDOWN, POSE_CROUCH, f.stateFrame / s);
+      if (f.stateFrame < s + a) return POSE_DOWN_TILT;
+      return lerpPose(POSE_DOWN_TILT, idleBase, Math.min(1, (f.stateFrame - s - a) / 12));
+    }
+
+    case 'LEDGE_HANG': {
+      const bob = Math.sin(f.stateFrame * 0.1) * 2.2;
+      const p = lerpPose(POSE_LEDGE_HANG, POSE_LEDGE_HANG, 0);
+      p.pelvis = v3(p.pelvis.x, p.pelvis.y + bob, p.pelvis.z);
+      p.lFoot = v3(p.lFoot.x + bob * 1.4, p.lFoot.y + bob, p.lFoot.z);
+      p.rFoot = v3(p.rFoot.x - bob * 1.4, p.rFoot.y + bob, p.rFoot.z);
+      return p;
+    }
+
+    case 'LEDGE_CLIMB':
+      return lerpPose(POSE_LEDGE_HANG, POSE_CROUCH, Math.min(1, f.stateFrame / 14));
+
+    case 'LEDGE_ROLL':
+      return lerpPose(POSE_TECH_ROLL, idleBase, Math.min(1, f.stateFrame / 18));
+
+    case 'LEDGE_ATTACK': {
+      const s = moveTimings?.startup ?? 8;
+      const a = moveTimings?.active ?? 6;
+      if (f.stateFrame < s) return lerpPose(POSE_CROUCH, POSE_HEAVY_WINDUP, f.stateFrame / s);
+      if (f.stateFrame < s + a) return POSE_HEAVY_STRIKE;
+      return lerpPose(POSE_HEAVY_STRIKE, idleBase, Math.min(1, (f.stateFrame - s - a) / 14));
+    }
+
+    case 'HITSTUN': {
+      const p = lerpPose(POSE_HITSTUN, POSE_HITSTUN, 0);
+      const speed = Math.hypot(f.vx, f.vy);
+      const launchBlend = f.wasLaunched ? Math.min(1, speed / 12) : Math.min(0.45, speed / 10);
+      const stunFrac = f.hitstunTotal > 0 ? f.hitstunTimer / f.hitstunTotal : 0.5;
+      const recoilWave = Math.sin(f.stateFrame * 0.42) * 4.5 * launchBlend;
+      const backwardTilt = (f.wasLaunched ? 12 : 6) * stunFrac;
+
+      p.head = v3(p.head.x - backwardTilt + recoilWave, p.head.y + 3 * launchBlend, p.head.z);
+      p.lShoulder = v3(p.lShoulder.x - backwardTilt * 0.55, p.lShoulder.y + recoilWave * 0.4, p.lShoulder.z);
+      p.rShoulder = v3(p.rShoulder.x - backwardTilt * 0.55, p.rShoulder.y - recoilWave * 0.4, p.rShoulder.z);
+      p.lHand = v3(p.lHand.x - 6 * launchBlend, p.lHand.y - 8 * stunFrac, p.lHand.z);
+      p.rHand = v3(p.rHand.x + 5 * launchBlend, p.rHand.y - 6 * stunFrac, p.rHand.z);
+      p.lFoot = v3(p.lFoot.x + 8 * launchBlend, p.lFoot.y - 10 * launchBlend, p.lFoot.z);
+      p.rFoot = v3(p.rFoot.x - 5 * launchBlend, p.rFoot.y - 4 * launchBlend, p.rFoot.z);
+      return p;
+    }
+
+    case 'GRABBED':
+    case 'KO':
+      return POSE_HITSTUN;
+
+    case 'ATTACK_LIGHT_1': {
+      const s = moveTimings?.startup ?? 5;
+      const a = moveTimings?.active ?? 4;
+      if (f.stateFrame < s) return lerpPose(idleBase, POSE_BLOCK, Math.pow(f.stateFrame / Math.max(1, s), 0.75));
+      if (f.stateFrame < s + a) return POSE_LIGHT_1;
+      const rec = Math.max(1, moveTimings?.recovery ?? 8);
+      const u = Math.min(1, (f.stateFrame - s - a) / rec);
+      return lerpPose(POSE_LIGHT_1, idleBase, u * u * (3 - 2 * u));
+    }
+
+    case 'ATTACK_LIGHT_2': {
+      const s = moveTimings?.startup ?? 5;
+      const a = moveTimings?.active ?? 4;
+      if (f.stateFrame < s) return lerpPose(POSE_LIGHT_1, POSE_HEAVY_WINDUP, Math.pow(f.stateFrame / Math.max(1, s), 0.8));
+      if (f.stateFrame < s + a) return POSE_LIGHT_2;
+      const rec = Math.max(1, moveTimings?.recovery ?? 9);
+      const u = Math.min(1, (f.stateFrame - s - a) / rec);
+      return lerpPose(POSE_LIGHT_2, idleBase, u * u * (3 - 2 * u));
+    }
+
+    case 'ATTACK_LIGHT_3': {
+      const s = moveTimings?.startup ?? 7;
+      const a = moveTimings?.active ?? 5;
+      if (f.stateFrame < s) return lerpPose(POSE_LIGHT_2, POSE_CROUCH, Math.pow(f.stateFrame / Math.max(1, s), 0.8));
+      if (f.stateFrame < s + a) return POSE_LIGHT_3;
+      const rec = Math.max(1, moveTimings?.recovery ?? 13);
+      const u = Math.min(1, (f.stateFrame - s - a) / rec);
+      return lerpPose(POSE_LIGHT_3, idleBase, u * u * (3 - 2 * u));
+    }
+
+    case 'ATTACK_UP_LIGHT':
+    case 'ATTACK_UP_HEAVY': {
+      const s = moveTimings?.startup ?? 6;
+      const a = moveTimings?.active ?? 6;
+      if (f.stateFrame < s) return lerpPose(idleBase, POSE_CROUCH, Math.pow(f.stateFrame / Math.max(1, s), 0.78));
+      if (f.stateFrame < s + a) return f.state === 'ATTACK_UP_HEAVY' ? POSE_LIGHT_3 : POSE_UP_TILT;
+      const rec = Math.max(1, moveTimings?.recovery ?? 12);
+      const u = Math.min(1, (f.stateFrame - s - a) / rec);
+      return lerpPose(f.state === 'ATTACK_UP_HEAVY' ? POSE_LIGHT_3 : POSE_UP_TILT, idleBase, u * u * (3 - 2 * u));
+    }
+
+    case 'ATTACK_DOWN_LIGHT':
+    case 'ATTACK_DOWN_HEAVY': {
+      const s = moveTimings?.startup ?? 6;
+      const a = moveTimings?.active ?? 6;
+      if (f.stateFrame < s) return lerpPose(idleBase, POSE_CROUCH, Math.pow(f.stateFrame / Math.max(1, s), 0.8));
+      if (f.stateFrame < s + a) return POSE_DOWN_TILT;
+      const rec = Math.max(1, moveTimings?.recovery ?? 12);
+      const u = Math.min(1, (f.stateFrame - s - a) / rec);
+      return lerpPose(POSE_DOWN_TILT, idleBase, u * u * (3 - 2 * u));
+    }
+
+    case 'ATTACK_AIR_NEUTRAL': {
+      const s = moveTimings?.startup ?? 5;
+      const a = moveTimings?.active ?? 6;
+      if (f.stateFrame < s) return lerpPose(POSE_AIR_RISE, POSE_AIR_DODGE, f.stateFrame / Math.max(1, s));
+      if (f.stateFrame < s + a) return POSE_LIGHT_3;
+      const rec = Math.max(1, moveTimings?.recovery ?? 9);
+      return lerpPose(POSE_LIGHT_3, POSE_AIR_FALL, Math.min(1, (f.stateFrame - s - a) / rec));
+    }
+
+    case 'ATTACK_AIR_SIDE': {
+      const s = moveTimings?.startup ?? 6;
+      const a = moveTimings?.active ?? 5;
+      if (f.stateFrame < s) return lerpPose(POSE_AIR_RISE, POSE_HEAVY_WINDUP, f.stateFrame / Math.max(1, s));
+      if (f.stateFrame < s + a) return POSE_LIGHT_2;
+      const rec = Math.max(1, moveTimings?.recovery ?? 10);
+      return lerpPose(POSE_LIGHT_2, POSE_AIR_FALL, Math.min(1, (f.stateFrame - s - a) / rec));
+    }
+
+    case 'ATTACK_AIR_DOWN': {
+      const s = moveTimings?.startup ?? 6;
+      const a = moveTimings?.active ?? 5;
+      if (f.stateFrame < s) return lerpPose(POSE_AIR_RISE, POSE_AIR_DODGE, f.stateFrame / Math.max(1, s));
+      if (f.stateFrame < s + a) return POSE_DOWN_TILT;
+      const rec = Math.max(1, moveTimings?.recovery ?? 10);
+      return lerpPose(POSE_DOWN_TILT, POSE_AIR_FALL, Math.min(1, (f.stateFrame - s - a) / rec));
+    }
+
+    case 'ATTACK_RECOVERY': {
+      const s = moveTimings?.startup ?? 6;
+      const a = moveTimings?.active ?? 9;
+      if (f.stateFrame < s) return lerpPose(POSE_AIR_FALL, POSE_CROUCH, f.stateFrame / Math.max(1, s));
+      if (f.stateFrame < s + a) return POSE_UP_TILT;
+      const rec = Math.max(1, moveTimings?.recovery ?? 12);
+      return lerpPose(POSE_UP_TILT, POSE_AIR_RISE, Math.min(1, (f.stateFrame - s - a) / rec));
+    }
+
+    case 'ATTACK_GROUND_POUND': {
+      const s = moveTimings?.startup ?? 9;
+      const a = moveTimings?.active ?? 18;
+      if (f.stateFrame < s) return lerpPose(POSE_AIR_RISE, POSE_AIR_DODGE, f.stateFrame / Math.max(1, s));
+      if (f.stateFrame < s + a) return POSE_GROUND_POUND;
+      const rec = Math.max(1, moveTimings?.recovery ?? 13);
+      return lerpPose(POSE_GROUND_POUND, idleBase, Math.min(1, (f.stateFrame - s - a) / rec));
+    }
+
+    case 'ATTACK_HEAVY':
+    case 'ATTACK_SPECIAL':
+    case 'ATTACK_GRAB': {
+      const s = moveTimings?.startup ?? 11;
+      const a = moveTimings?.active ?? 6;
+      if (f.stateFrame < s) return lerpPose(idleBase, POSE_HEAVY_WINDUP, Math.min(1, (f.stateFrame / Math.max(1, s)) * 1.15));
+      if (f.stateFrame < s + a) return POSE_HEAVY_STRIKE;
+      const rec = Math.max(1, moveTimings?.recovery ?? 16);
+      const u = Math.min(1, (f.stateFrame - s - a) / rec);
+      return lerpPose(POSE_HEAVY_STRIKE, idleBase, u * u * (3 - 2 * u));
+    }
+
+    case 'ATTACK_SUPER': {
+      const s = moveTimings?.startup ?? 10;
+      const a = moveTimings?.active ?? 10;
+      if (f.stateFrame < s) {
+        const prepPose = f.id === 'kuroblade' || f.id === 'onikaze' ? POSE_CROUCH : POSE_HEAVY_WINDUP;
+        return lerpPose(idleBase, prepPose, Math.min(1, (f.stateFrame / Math.max(1, s)) * 1.2));
+      } else if (f.stateFrame < s + a) {
+        if (f.id === 'kuroblade' || f.id === 'onikaze') {
+          return POSE_HEAVY_STRIKE;
+        }
+        const t = (f.stateFrame - s) / Math.max(1, a);
+        return t < 0.5 ? POSE_LIGHT_3 : POSE_HEAVY_STRIKE;
+      } else {
+        const rec = Math.max(1, moveTimings?.recovery ?? 18);
+        const u = Math.min(1, (f.stateFrame - s - a) / rec);
+        return lerpPose(POSE_HEAVY_STRIKE, idleBase, u * u * (3 - 2 * u));
+      }
+    }
+
+    default:
+      return idleBase;
+  }
+}
+
+export function solveFighterSkeleton(
+  f: FighterRuntime,
+  groundYAtX: (worldX: number) => number | null,
+  moveTimings?: { startup: number; active: number; recovery: number }
+): { footPlantedL: boolean; footPlantedR: boolean } {
+  const localPose = evaluateLocalPose(f, moveTimings);
+
+  const pose = {} as SkeletonPose;
+  for (const j of ALL_JOINTS) {
+    pose[j] = { ...localPose[j] };
+  }
+
+  let footPlantedL = false;
+  let footPlantedR = false;
+
+  const shouldGroundIK =
+    f.grounded &&
+    f.state !== 'AIRBORNE' &&
+    f.state !== 'HITSTUN' &&
+    f.state !== 'PARRY_ACTIVE' &&
+    f.state !== 'KNOCKDOWN' &&
+    f.state !== 'TECH_ROLL' &&
+    f.state !== 'LEDGE_HANG' &&
+    f.state !== 'LEDGE_CLIMB' &&
+    f.state !== 'LEDGE_ROLL' &&
+    f.state !== 'ATTACK_UP_LIGHT';
+
+  if (shouldGroundIK) {
+    const sinY = Math.sin(f.yawAngle);
+    const lFootWorldX = f.x + pose.lFoot.x * sinY + pose.lFoot.z * Math.cos(f.yawAngle) * 0.55;
+    const rFootWorldX = f.x + pose.rFoot.x * sinY + pose.rFoot.z * Math.cos(f.yawAngle) * 0.55;
+
+    const surfL = groundYAtX(lFootWorldX) ?? f.y;
+    const surfR = groundYAtX(rFootWorldX) ?? f.y;
+
+    const targetFootLY = Math.min(0, pose.lFoot.y) + (surfL - f.y);
+    const targetFootRY = Math.min(0, pose.rFoot.y) + (surfR - f.y);
+
+    footPlantedL = pose.lFoot.y >= -2.5;
+    footPlantedR = pose.rFoot.y >= -2.5;
+
+    const ikL = solveTwoBoneIK(pose.lHip, { x: pose.lFoot.x, y: targetFootLY }, THIGH_LEN, SHIN_LEN, 1, pose.lFoot.z);
+    const ikR = solveTwoBoneIK(pose.rHip, { x: pose.rFoot.x, y: targetFootRY }, THIGH_LEN, SHIN_LEN, 1, pose.rFoot.z);
+
+    pose.lKnee = ikL.knee;
+    pose.lFoot = ikL.foot;
+    pose.rKnee = ikR.knee;
+    pose.rFoot = ikR.foot;
+  }
+
+  const sinYaw = Math.sin(f.yawAngle);
+  const cosYaw = Math.cos(f.yawAngle);
+
+  const vibX = f.hitstopTimer > 0 && f.hitstunTimer > 0 ? (Math.random() - 0.5) * 6 : 0;
+  const vibY = f.hitstopTimer > 0 && f.hitstunTimer > 0 ? (Math.random() - 0.5) * 4 : 0;
+
+  for (const j of ALL_JOINTS) {
+    const p = pose[j];
+    const rx = p.x * sinYaw + p.z * cosYaw * 0.72;
+    const rz = p.x * cosYaw * 0.45 - p.z * sinYaw;
+    const persp = 1 + rz * 0.0028;
+    f.joints[j] = {
+      name: j,
+      worldX: f.x + rx * persp + vibX,
+      worldY: f.y + p.y * persp + vibY,
+      worldZ: rz,
+    };
+  }
+
+  f.ikTargetL = { x: f.joints.lFoot.worldX, y: f.joints.lFoot.worldY };
+  f.ikTargetR = { x: f.joints.rFoot.worldX, y: f.joints.rFoot.worldY };
+
+  const rHand = pose.rHand;
+  const rElbow = pose.rElbow;
+  const armDx = rHand.x - rElbow.x;
+  const armDy = rHand.y - rElbow.y;
+  const armLen = Math.hypot(armDx, armDy) || 1;
+  const dirX = armDx / armLen;
+  const dirY = armDy / armLen;
+
+  let localBase: Vec3;
+  let localTip: Vec3;
+
+  const walkSway = f.state === 'WALK' ? Math.sin(f.walkPhase - 0.5) * 0.1 : 0;
+  const isDashingStreak = f.state === 'DASH' && f.stateFrame <= 9;
+  const wType =
+    f.id === 'custom' && f.customSpec
+      ? f.customSpec.weaponType
+      : f.id === 'grimveil'
+        ? 'scythe'
+        : f.id === 'onikaze'
+          ? 'naginata'
+          : f.id === 'kagero'
+            ? 'odachi'
+            : 'sabre';
+
+  const isPlunge = f.state === 'ATTACK_GROUND_POUND';
+  const isRecov = f.state === 'ATTACK_RECOVERY';
+
+  if (wType === 'sabre') {
+    const bladeLen = 84;
+    const idleSabreWave = Math.sin(f.stateFrame * 0.095 - 1.1) * 0.06;
+    const angle = isPlunge
+      ? 1.52
+      : isRecov
+        ? -1.25
+        : isDashingStreak
+          ? -2.92
+          : f.state === 'IDLE'
+            ? -0.24 + idleSabreWave
+            : f.state === 'BLOCK'
+              ? -1.15
+              : f.state === 'WALK'
+                ? -0.45 + walkSway
+                : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
+                  ? 0.08
+                  : Math.atan2(dirY, dirX) - 0.16;
+    localBase = { x: rHand.x - Math.cos(angle) * 14, y: rHand.y - Math.sin(angle) * 14, z: rHand.z + 2 };
+    localTip = { x: rHand.x + Math.cos(angle) * bladeLen, y: rHand.y + Math.sin(angle) * bladeLen, z: rHand.z + 5 };
+  } else if (wType === 'scythe') {
+    if (f.state === 'IDLE') {
+      // Diagonal planted reaper scythe with subtle scythe-head pendulum sway
+      const pendulum = Math.sin(f.stateFrame * 0.052 - 1.35) * 5.2;
+      localBase = { x: -32 + pendulum, y: -118 + Math.abs(pendulum) * 0.25, z: 12 };
+      localTip = { x: -10, y: 0, z: 12 };
+    } else {
+      const staffLen = 90;
+      const angle = isPlunge
+        ? 1.55
+        : isRecov
+          ? -1.3
+          : isDashingStreak
+            ? -2.85
+            : f.state === 'BLOCK'
+              ? -1.25
+              : f.state === 'WALK'
+                ? -2.55 + walkSway
+                : Math.atan2(dirY, dirX) - 0.22;
+      localBase = { x: rHand.x - Math.cos(angle) * 28, y: rHand.y - Math.sin(angle) * 28, z: rHand.z + 2 };
+      localTip = { x: rHand.x + Math.cos(angle) * staffLen, y: rHand.y + Math.sin(angle) * staffLen, z: rHand.z + 5 };
+    }
+  } else if (wType === 'naginata') {
+    // Sleek Naginata Glaive with wind-sway tip oscillation
+    const poleLen = 94;
+    const naginataSway = f.state === 'IDLE' ? Math.sin(f.stateFrame * 0.082 - 1.3) * 0.055 : 0;
+    const angle = isPlunge
+      ? 1.54
+      : isRecov
+        ? -1.28
+        : isDashingStreak
+          ? -2.96
+          : f.state === 'IDLE'
+            ? -0.35 + naginataSway
+            : f.state === 'BLOCK'
+              ? -1.2
+              : f.state === 'WALK'
+                ? -0.4 + walkSway
+                : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
+                  ? 0.04
+                  : Math.atan2(dirY, dirX) - 0.14;
+    localBase = { x: rHand.x - Math.cos(angle) * 38, y: rHand.y - Math.sin(angle) * 38, z: rHand.z + 2 };
+    localTip = { x: rHand.x + Math.cos(angle) * poleLen, y: rHand.y + Math.sin(angle) * poleLen, z: rHand.z + 5 };
+  } else {
+    // Kagero / Custom Odachi Greatsword shouldered or cleaved downward
+    const odachiLen = 98;
+    const odachiBob = f.state === 'IDLE' ? Math.sin(f.stateFrame * 0.048 - 1.1) * 0.045 : 0;
+    const angle = isPlunge
+      ? 1.54
+      : isRecov
+        ? -1.25
+        : isDashingStreak
+          ? -2.78
+          : f.state === 'IDLE'
+            ? -2.55 + odachiBob
+            : f.state === 'BLOCK'
+              ? -1.1
+              : f.state === 'WALK'
+                ? -2.4 + walkSway
+                : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
+                  ? 0.12
+                  : Math.atan2(dirY, dirX) - 0.15;
+    localBase = { x: rHand.x - Math.cos(angle) * 18, y: rHand.y - Math.sin(angle) * 18, z: rHand.z + 2 };
+    localTip = { x: rHand.x + Math.cos(angle) * odachiLen, y: rHand.y + Math.sin(angle) * odachiLen, z: rHand.z + 5 };
+  }
+
+  const projPoint = (p: Vec3): Vec3 => {
+    const rx = p.x * sinYaw + p.z * cosYaw * 0.72;
+    const rz = p.x * cosYaw * 0.45 - p.z * sinYaw;
+    const persp = 1 + rz * 0.0028;
+    return {
+      x: f.x + rx * persp + vibX,
+      y: f.y + p.y * persp + vibY,
+      z: rz,
+    };
+  };
+
+  f.weaponBase = projPoint(localBase);
+  f.weaponTip = projPoint(localTip);
+
+  return { footPlantedL, footPlantedR };
+}
+
+export function getFighterIdLabel(id: FighterId): string {
+  switch (id) {
+    case 'kuroblade':
+      return 'Kuroblade';
+    case 'grimveil':
+      return 'Grimveil';
+    case 'onikaze':
+      return 'Onikaze';
+    case 'kagero':
+      return 'Kagero';
+    case 'custom':
+      return 'Sumi-Ronin';
+  }
+}
