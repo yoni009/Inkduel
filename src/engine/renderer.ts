@@ -1,4 +1,5 @@
 import { getMoveData, getMovePhase } from './moves';
+import { evaluateVictoryPose } from './poses';
 import {
   AABB,
   ALL_JOINTS,
@@ -8,7 +9,12 @@ import {
   InkParticle,
   Platform,
   ProjectedJoint,
+  StageDefinition,
+  StageWeatherKind,
   Vec2,
+  VictoryPoseId,
+  WeaponArchetype,
+  WeaponSkinId,
 } from './types';
 
 export interface RenderContextData {
@@ -24,6 +30,23 @@ export interface RenderContextData {
   slowMoActive: boolean;
   superFlashActive?: boolean;
   superFlashCasterSlot?: 1 | 2 | null;
+  stage?: StageDefinition | null;
+  settings?: {
+    environmentalParticles: boolean;
+    backgroundParallax: boolean;
+  };
+}
+
+interface WeatherParticle {
+  nx: number;
+  ny: number;
+  vx: number;
+  vy: number;
+  size: number;
+  rot: number;
+  vRot: number;
+  alpha: number;
+  phase: number;
 }
 
 interface DrawPrimitive {
@@ -81,6 +104,36 @@ export class MangaInkRenderer {
   private prevLastHitFrame = new Map<number, number>();
   private impactFramesLeft = 0;
   private impactWorldPt: Vec2 = { x: 0, y: -60 };
+  private backdropImageCache = new Map<string, HTMLImageElement>();
+  private weatherPool: WeatherParticle[] = [];
+  private lastWeatherTimeSec = -1;
+
+  private getBackdropImage(url: string): HTMLImageElement | null {
+    let img = this.backdropImageCache.get(url);
+    if (!img) {
+      img = new Image();
+      img.src = url;
+      this.backdropImageCache.set(url, img);
+    }
+    return img.complete && img.naturalWidth > 0 ? img : null;
+  }
+
+  private ensureWeatherPool(): void {
+    if (this.weatherPool.length > 0) return;
+    for (let i = 0; i < 42; i++) {
+      this.weatherPool.push({
+        nx: ((i * 73 + 19) % 100) / 100,
+        ny: ((i * 41 + 7) % 100) / 100,
+        vx: 0.012 + (i % 5) * 0.004,
+        vy: 0.018 + (i % 4) * 0.006,
+        size: 3.5 + (i % 4) * 1.4,
+        rot: i * 0.7,
+        vRot: (i % 2 === 0 ? 1 : -1) * (0.9 + (i % 3) * 0.55),
+        alpha: 0.28 + (i % 4) * 0.14,
+        phase: i * 1.13,
+      });
+    }
+  }
 
   private ensurePaperTexture(ctx: CanvasRenderingContext2D): void {
     if (!this.paperPattern) {
@@ -247,8 +300,12 @@ export class MangaInkRenderer {
 
     ctx.save();
 
-    // LAYER 1 & 2: Sky, Volumetric Moon, Ink Clouds, Architecture & Lanterns
-    this.drawSkyAndMoonlitBackdrop(ctx, width, height, data.camera, timeSec);
+    const envParticles = data.settings?.environmentalParticles ?? true;
+    const bgParallax = data.settings?.backgroundParallax ?? true;
+    const hasCustomPlate = Boolean(data.stage?.assetStatus === 'ready' && data.stage.backdropUrl);
+
+    // LAYER 1 & 2: Active Illustrated Manga Stage OR Procedural Moonlit Shrine Backdrop
+    this.drawActiveStageOrSky(ctx, width, height, data.camera, timeSec, data.stage ?? null, bgParallax);
 
     // Kokusen-Style 2-Frame Heavy Hit Impact Flash (behind characters, bursting from contact point)
     if (isImpactFrame) {
@@ -296,8 +353,10 @@ export class MangaInkRenderer {
       ctx.restore();
     }
 
-    this.drawWeatheredBanners(ctx, timeSec);
-    this.drawPlatforms(ctx, data.platforms, timeSec);
+    if (!hasCustomPlate) {
+      this.drawWeatheredBanners(ctx, timeSec);
+    }
+    this.drawPlatforms(ctx, data.platforms, timeSec, hasCustomPlate);
 
     // Ambient occlusion shadows under feet & Grimveil's idle planted scythe
     for (const f of data.fighters) {
@@ -382,8 +441,20 @@ export class MangaInkRenderer {
 
     ctx.restore();
 
-    // LAYER 4: Foreground Parallax Framing (1.28x Camera Parallax: roof eaves, lanterns, embers)
-    this.drawForegroundParallaxFrame(ctx, width, height, data.camera.x, timeSec);
+    // LAYER 4: Stage Weather Particles + Subtle Foreground Parallax Framing
+    if (!hasCustomPlate) {
+      this.drawForegroundParallaxFrame(ctx, width, height, bgParallax ? data.camera.x : 0, timeSec);
+    }
+    if (envParticles) {
+      this.drawStageWeather(
+        ctx,
+        width,
+        height,
+        data.stage?.weather ?? 'petals',
+        timeSec,
+        bgParallax ? data.camera.x : 0
+      );
+    }
 
     if (data.slowMoActive) {
       this.drawMangaSpeedlines(ctx, width, height, 'rgba(13, 13, 15, 0.35)');
@@ -399,18 +470,22 @@ export class MangaInkRenderer {
     ctx.restore();
   }
 
-  /** Full-screen live animated Moonlit Shrine Courtyard backdrop for Menu & Fighter Select */
+  /** Full-screen live animated Manga Stage backdrop for Menu, Fighters & Lobby */
   public renderMenuBackdrop(
     ctx: CanvasRenderingContext2D,
     width: number,
     height: number,
     timeSec: number,
-    pointerParallaxX = 0
+    pointerParallaxX = 0,
+    stage: StageDefinition | null = null,
+    settings?: { environmentalParticles: boolean; backgroundParallax: boolean }
   ): void {
     this.ensurePaperTexture(ctx);
+    const bgParallax = settings?.backgroundParallax ?? true;
+    const envParticles = settings?.environmentalParticles ?? true;
     const cam: CameraState = {
-      x: Math.sin(timeSec * 0.22) * 28 + pointerParallaxX * 36,
-      y: -70 + Math.cos(timeSec * 0.16) * 5,
+      x: bgParallax ? Math.sin(timeSec * 0.2) * 26 + pointerParallaxX * 36 : 0,
+      y: -70 + (bgParallax ? Math.cos(timeSec * 0.15) * 4 : 0),
       zoom: 1,
       shakeX: 0,
       shakeY: 0,
@@ -418,49 +493,36 @@ export class MangaInkRenderer {
     };
 
     ctx.save();
-    this.drawSkyAndMoonlitBackdrop(ctx, width, height, cam, timeSec);
+    this.drawActiveStageOrSky(ctx, width, height, cam, timeSec, stage, bgParallax);
 
-    // Unified Moonlit Shrine Courtyard Terrace across the bottom horizon so menu fighters feel grounded
-    const horizonY = Math.round(height * 0.84);
+    // Subtle ink courtyard ground strip along bottom edge to ground live menu showcases
+    const horizonY = Math.round(height * 0.86);
     ctx.save();
-    const deckGrad = ctx.createLinearGradient(0, horizonY - 4, 0, height);
-    deckGrad.addColorStop(0, '#1C191A');
-    deckGrad.addColorStop(0.22, '#131113');
-    deckGrad.addColorStop(1, '#09090B');
+    const deckGrad = ctx.createLinearGradient(0, horizonY - 10, 0, height);
+    deckGrad.addColorStop(0, 'rgba(18, 16, 18, 0.08)');
+    deckGrad.addColorStop(0.28, 'rgba(16, 14, 16, 0.78)');
+    deckGrad.addColorStop(1, 'rgba(9, 9, 11, 0.96)');
     ctx.fillStyle = deckGrad;
     ctx.fillRect(-10, horizonY, width + 20, height - horizonY + 12);
 
-    // Subtle stone flagstone perspective seams along courtyard terrace
-    const shift = -cam.x * 0.25;
-    ctx.strokeStyle = 'rgba(244, 239, 230, 0.10)';
-    ctx.lineWidth = 1.2;
-    for (let i = -3; i <= 9; i++) {
-      const topX = width * 0.5 + i * (width * 0.12) + shift * 0.4;
-      const botX = width * 0.5 + i * (width * 0.18) + shift * 0.85;
-      ctx.beginPath();
-      ctx.moveTo(topX, horizonY + 4);
-      ctx.lineTo(botX, height);
-      ctx.stroke();
-    }
-
-    // Crisp rim-lit courtyard edge & vermilion accent line
-    ctx.strokeStyle = 'rgba(244, 239, 230, 0.58)';
-    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = 'rgba(244, 239, 230, 0.45)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(0, horizonY + 1);
     ctx.lineTo(width, horizonY + 1);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(200, 35, 44, 0.42)';
+    ctx.strokeStyle = 'rgba(200, 35, 44, 0.5)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(0, horizonY + 5);
-    ctx.lineTo(width, horizonY + 5);
+    ctx.moveTo(0, horizonY + 4);
+    ctx.lineTo(width, horizonY + 4);
     ctx.stroke();
     ctx.restore();
 
-    // Foreground parallax framing at 1.28x
-    this.drawForegroundParallaxFrame(ctx, width, height, cam.x * 0.35, timeSec);
+    if (envParticles) {
+      this.drawStageWeather(ctx, width, height, stage?.weather ?? 'petals', timeSec, cam.x * 0.35);
+    }
     this.drawPostProcessVignette(ctx, width, height);
     ctx.restore();
   }
@@ -471,9 +533,15 @@ export class MangaInkRenderer {
     height: number,
     fighter: FighterRuntime,
     transparentPedestal = true,
-    accentColor = '#C8232C'
+    accentColor = '#C8232C',
+    victoryPose?: VictoryPoseId,
+    frame = 0
   ): void {
     const timeSec = performance.now() * 0.001;
+    if (victoryPose) {
+      evaluateVictoryPose(fighter, victoryPose, frame);
+    }
+
     ctx.save();
     ctx.clearRect(0, 0, width, height);
 
@@ -486,7 +554,7 @@ export class MangaInkRenderer {
     ctx.translate(width * 0.5, height * 0.85);
     ctx.scale(scale, scale);
 
-    // Atmospheric grounded contact shadow + subtle ink meridian stroke beneath fighter boots (no floating slab)
+    // Atmospheric grounded contact shadow + subtle ink meridian stroke beneath fighter boots
     ctx.save();
     const ao = ctx.createRadialGradient(0, 3, 4, 0, 3, 64);
     ao.addColorStop(0, 'rgba(13, 13, 15, 0.44)');
@@ -508,6 +576,162 @@ export class MangaInkRenderer {
     ctx.restore();
 
     this.drawFighter25D(ctx, fighter, timeSec, `showcase_${fighter.slot}_${fighter.id}`, true);
+    ctx.restore();
+  }
+
+  private drawActiveStageOrSky(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    cam: CameraState,
+    timeSec: number,
+    stage: StageDefinition | null,
+    bgParallax: boolean
+  ): void {
+    if (stage?.assetStatus === 'ready' && stage.backdropUrl) {
+      const img = this.getBackdropImage(stage.backdropUrl);
+      if (img) {
+        const coverScale = Math.max((width * 1.08) / img.naturalWidth, (height * 1.08) / img.naturalHeight);
+        const drawW = img.naturalWidth * coverScale;
+        const drawH = img.naturalHeight * coverScale;
+        const maxShiftX = Math.max(0, (drawW - width) * 0.48);
+        const maxShiftY = Math.max(0, (drawH - height) * 0.45);
+        const shiftX = bgParallax ? Math.max(-maxShiftX, Math.min(maxShiftX, -cam.x * 0.05)) : 0;
+        const shiftY = bgParallax ? Math.max(-maxShiftY, Math.min(maxShiftY, -cam.y * 0.025)) : 0;
+        const dx = (width - drawW) * 0.5 + shiftX;
+        const dy = (height - drawH) * 0.46 + shiftY;
+
+        ctx.save();
+        ctx.fillStyle = '#EFECE4';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, dx, dy, drawW, drawH);
+
+        // Warm off-white Washi paper grain + combat-altitude readability wash
+        if (this.paperPattern) {
+          ctx.globalAlpha = 0.16;
+          ctx.fillStyle = this.paperPattern;
+          ctx.fillRect(0, 0, width, height);
+          ctx.globalAlpha = 1;
+        }
+
+        const combatWash = ctx.createLinearGradient(0, height * 0.12, 0, height * 0.85);
+        combatWash.addColorStop(0, 'rgba(244, 239, 230, 0.04)');
+        combatWash.addColorStop(0.55, 'rgba(244, 239, 230, 0.24)');
+        combatWash.addColorStop(1, 'rgba(239, 236, 228, 0.08)');
+        ctx.fillStyle = combatWash;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+        return;
+      }
+    }
+    this.drawSkyAndMoonlitBackdrop(ctx, width, height, cam, timeSec);
+  }
+
+  private drawStageWeather(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    weather: StageWeatherKind,
+    timeSec: number,
+    camX: number
+  ): void {
+    this.ensureWeatherPool();
+    const dt = this.lastWeatherTimeSec < 0 ? 0.016 : Math.min(0.05, Math.max(0.001, timeSec - this.lastWeatherTimeSec));
+    this.lastWeatherTimeSec = timeSec;
+
+    const parallaxShift = (-camX * 0.00025) % 1;
+
+    ctx.save();
+    if (weather === 'mist') {
+      for (let m = 0; m < 4; m++) {
+        const drift = Math.sin(timeSec * (0.22 + m * 0.06) + m) * width * 0.08;
+        const my = height * (0.48 + m * 0.1);
+        const grad = ctx.createLinearGradient(0, my - 45, 0, my + 45);
+        grad.addColorStop(0, 'rgba(244, 239, 230, 0)');
+        grad.addColorStop(0.5, m % 2 === 0 ? 'rgba(244, 239, 230, 0.22)' : 'rgba(214, 207, 194, 0.16)');
+        grad.addColorStop(1, 'rgba(244, 239, 230, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(-40 + drift, my - 45, width + 80, 90);
+      }
+      ctx.restore();
+      return;
+    }
+
+    for (let i = 0; i < this.weatherPool.length; i++) {
+      const p = this.weatherPool[i];
+      if (weather === 'embers') {
+        p.nx = (p.nx + dt * p.vx * 0.35 + 1) % 1;
+        p.ny = (p.ny - dt * p.vy * 1.45 + 1) % 1;
+      } else if (weather === 'rain') {
+        p.nx = (p.nx - dt * 0.24 + 1) % 1;
+        p.ny = (p.ny + dt * 1.25) % 1;
+      } else if (weather === 'snow') {
+        p.nx = (p.nx + Math.sin(timeSec * 0.8 + p.phase) * dt * 0.025 + 1) % 1;
+        p.ny = (p.ny + dt * p.vy * 0.85) % 1;
+      } else {
+        p.nx = (p.nx + dt * p.vx * 1.2 + Math.sin(timeSec * 0.9 + p.phase) * dt * 0.015 + 1) % 1;
+        p.ny = (p.ny + dt * p.vy * 0.95) % 1;
+      }
+      p.rot += p.vRot * dt;
+
+      const x = ((p.nx + parallaxShift + 1) % 1) * width;
+      const y = p.ny * height;
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.globalAlpha = p.alpha;
+
+      if (weather === 'rain') {
+        ctx.strokeStyle = 'rgba(13, 13, 15, 0.42)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-5, 22);
+        ctx.stroke();
+      } else if (weather === 'snow') {
+        ctx.fillStyle = '#FAF7F0';
+        ctx.strokeStyle = 'rgba(13, 13, 15, 0.35)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.52, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (weather === 'embers') {
+        const g = ctx.createRadialGradient(0, 0, 0.4, 0, 0, p.size * 1.6);
+        g.addColorStop(0, 'rgba(254, 215, 170, 0.95)');
+        g.addColorStop(0.45, 'rgba(200, 35, 44, 0.72)');
+        g.addColorStop(1, 'rgba(200, 35, 44, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (weather === 'bamboo') {
+        ctx.rotate(p.rot + 0.4);
+        ctx.fillStyle = i % 3 === 0 ? '#181617' : '#3F3A34';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * 1.7, p.size * 0.32, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (weather === 'leaves') {
+        ctx.rotate(p.rot);
+        ctx.fillStyle = i % 3 === 0 ? '#C8232C' : '#181617';
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size);
+        ctx.lineTo(p.size * 0.65, 0);
+        ctx.lineTo(0, p.size);
+        ctx.lineTo(-p.size * 0.65, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Petals (classic sakura / ink contrast petals)
+        ctx.rotate(p.rot);
+        ctx.fillStyle = i % 4 === 0 ? 'rgba(200, 35, 44, 0.78)' : 'rgba(13, 13, 15, 0.45)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * 1.05, p.size * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -952,10 +1176,64 @@ export class MangaInkRenderer {
     }
   }
 
-  private drawPlatforms(ctx: CanvasRenderingContext2D, platforms: Platform[], timeSec: number): void {
+  private drawPlatforms(
+    ctx: CanvasRenderingContext2D,
+    platforms: Platform[],
+    timeSec: number,
+    hasCustomPlate = false
+  ): void {
     for (const p of platforms) {
       ctx.save();
       if (p.isMainStage) {
+        if (hasCustomPlate) {
+          // Grounded Stone & Ink Stage Deck that blends seamlessly into illustrated manga plates
+          // Keep wall-slide sides crisp and readable without covering backdrop architecture
+          for (const side of ['left', 'right'] as const) {
+            const wx = side === 'left' ? p.x : p.x + p.w - 36;
+            ctx.fillStyle = 'rgba(16, 15, 17, 0.92)';
+            ctx.fillRect(wx, p.y + 16, 36, 128);
+            const rimX = side === 'left' ? wx + 1.5 : wx + 34.5;
+            ctx.strokeStyle = 'rgba(244, 239, 230, 0.85)';
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.moveTo(rimX, p.y + 18);
+            ctx.lineTo(rimX, p.y + 140);
+            ctx.stroke();
+            ctx.fillStyle = '#C8232C';
+            ctx.fillRect(side === 'left' ? wx : wx + 30, p.y + 132, 6, 4);
+          }
+
+          ctx.fillStyle = 'rgba(13, 13, 15, 0.92)';
+          ctx.beginPath();
+          ctx.moveTo(p.x - 16, p.y - 4);
+          ctx.lineTo(p.x + p.w + 16, p.y - 4);
+          ctx.lineTo(p.x + p.w + 8, p.y + 18);
+          ctx.lineTo(p.x + p.w - 16, p.y + 28);
+          ctx.lineTo(p.x + 16, p.y + 28);
+          ctx.lineTo(p.x - 8, p.y + 18);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = '#F4EFE6';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(p.x - 8, p.y + 2);
+          ctx.lineTo(p.x + p.w + 8, p.y + 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#C8232C';
+          ctx.fillRect(p.x - 14, p.y - 2, 10, 7);
+          ctx.fillRect(p.x + p.w + 4, p.y - 2, 10, 7);
+
+          ctx.strokeStyle = 'rgba(200, 35, 44, 0.78)';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(0, p.y - 2);
+          ctx.lineTo(0, p.y + 16);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
         // LAYER 3: Detailed Cracked Stone & Timber Shrine Rooftop Stage + Wall-Jump Stone Retaining Walls
         // 1. Recessed Dark Timber Fascia & Solid Wall-Jump Side Walls (y = 16..148 at x = p.x and p.x + p.w)
         ctx.fillStyle = '#141214';
@@ -1322,8 +1600,9 @@ export class MangaInkRenderer {
     const pts = f.smearTrail;
     const isSuper = f.state === 'ATTACK_SUPER';
     const isHeavy = f.state.includes('HEAVY') || f.state === 'ATTACK_SPECIAL';
+    const vfx = f.cosmetics?.specialVfx ?? 'sumi_brush';
 
-    // Layer 1: Outer tapered sumi-ink calligraphy brush ribbon
+    // Layer 1: Outer tapered calligraphy brush ribbon
     ctx.beginPath();
     ctx.moveTo(pts[0].baseX, pts[0].baseY);
     for (let i = 0; i < pts.length; i++) {
@@ -1336,11 +1615,16 @@ export class MangaInkRenderer {
       ctx.lineTo(bx, by);
     }
     ctx.closePath();
-    ctx.fillStyle = isSuper ? 'rgba(13, 13, 15, 0.94)' : 'rgba(13, 13, 15, 0.9)';
+    ctx.fillStyle =
+      vfx === 'blood_moon_flare'
+        ? 'rgba(42, 8, 16, 0.94)'
+        : isSuper
+          ? 'rgba(13, 13, 15, 0.94)'
+          : 'rgba(13, 13, 15, 0.9)';
     ctx.fill();
 
-    // Layer 2: Crimson outer/mid-arc flare on heavies & supers
-    if (isHeavy || isSuper) {
+    // Layer 2: Mid-arc flare (Crimson, Gold-Leaf, or Blood-Moon)
+    if (isHeavy || isSuper || vfx !== 'sumi_brush') {
       ctx.beginPath();
       for (let i = 0; i < pts.length; i++) {
         const mx = pts[i].baseX + (pts[i].tipX - pts[i].baseX) * 0.94;
@@ -1354,11 +1638,20 @@ export class MangaInkRenderer {
         ctx.lineTo(mx, my);
       }
       ctx.closePath();
-      ctx.fillStyle = 'rgba(200, 35, 44, 0.88)';
+      ctx.fillStyle =
+        vfx === 'gold_leaf_arc'
+          ? 'rgba(245, 158, 11, 0.9)'
+          : vfx === 'blood_moon_flare'
+            ? 'rgba(220, 38, 38, 0.92)'
+            : f.id === 'caliber'
+              ? 'rgba(37, 99, 235, 0.88)'
+              : f.id === 'ignis'
+                ? 'rgba(249, 115, 22, 0.9)'
+                : 'rgba(200, 35, 44, 0.88)';
       ctx.fill();
     }
 
-    // Layer 3: Razor-sharp paper-white inner core slash arc
+    // Layer 3: Razor-sharp paper-white / gilded inner core slash arc
     ctx.beginPath();
     for (let i = 0; i < pts.length; i++) {
       const mx = pts[i].baseX + (pts[i].tipX - pts[i].baseX) * 0.91;
@@ -1372,7 +1665,7 @@ export class MangaInkRenderer {
       ctx.lineTo(mx, my);
     }
     ctx.closePath();
-    ctx.fillStyle = '#FDFBF7';
+    ctx.fillStyle = vfx === 'gold_leaf_arc' ? '#FEF3C7' : '#FDFBF7';
     ctx.fill();
     ctx.restore();
   }
@@ -1676,8 +1969,83 @@ export class MangaInkRenderer {
               2.2,
               0.8
             );
+          } else if (f.id === 'kard') {
+            this.updateAndDrawClothRibbon(
+              c,
+              `${clothPrefix}_kard_ribbon`,
+              waistPt.x - f.facing * 4,
+              waistPt.y + 1,
+              f.vx,
+              f.vy,
+              f.facing,
+              5,
+              7.2,
+              2.6,
+              f.cosmetics?.appearance === 'scarlet_ronin' ? '#C8232C' : '#FAF7F0',
+              '#0D0D0F',
+              timeSec,
+              0.7,
+              0.2
+            );
+          } else if (f.id === 'ignis') {
+            this.updateAndDrawClothRibbon(
+              c,
+              `${clothPrefix}_ignis_band`,
+              j.head.worldX - f.facing * 9,
+              j.head.worldY - 2,
+              f.vx,
+              f.vy,
+              f.facing,
+              5,
+              7.0,
+              2.8,
+              '#F97316',
+              '#0D0D0F',
+              timeSec,
+              1.1,
+              -0.18
+            );
+          } else if (f.id === 'caliber') {
+            this.updateAndDrawClothRibbon(
+              c,
+              `${clothPrefix}_caliber_plume`,
+              j.head.worldX - f.facing * 8,
+              j.head.worldY - 6,
+              f.vx,
+              f.vy,
+              f.facing,
+              6,
+              7.6,
+              3.4,
+              '#2563EB',
+              '#0D0D0F',
+              timeSec,
+              0.6,
+              -0.25
+            );
+          } else if (f.id === 'sledge') {
+            this.updateAndDrawClothRibbon(
+              c,
+              `${clothPrefix}_sledge_cord`,
+              waistPt.x - f.facing * 6,
+              waistPt.y + 5,
+              f.vx,
+              f.vy,
+              f.facing,
+              5,
+              6.5,
+              3.6,
+              f.cosmetics?.appearance === 'scarlet_ronin' ? '#C8232C' : '#3F3A34',
+              '#0D0D0F',
+              timeSec,
+              1.4,
+              0.7
+            );
           } else {
-            const customAccent = f.customSpec?.accentColor ?? '#C8232C';
+            const customAccent =
+              f.cosmetics?.appearance === 'scarlet_ronin'
+                ? '#C8232C'
+                : f.customSpec?.accentColor ?? '#C8232C';
             this.updateAndDrawClothRibbon(
               c,
               `${clothPrefix}_cust_head`,
@@ -1719,7 +2087,8 @@ export class MangaInkRenderer {
           true,
           f.facing,
           lArmZ >= torsoZ - 2,
-          f.customSpec
+          f.customSpec,
+          f.cosmetics?.appearance
         ),
     });
 
@@ -1737,14 +2106,16 @@ export class MangaInkRenderer {
           false,
           f.facing,
           rArmZ >= torsoZ - 2,
-          f.customSpec
+          f.customSpec,
+          f.cosmetics?.appearance
         ),
     });
 
     primitives.push({
       z: weaponZ,
       draw: (c) => {
-        const wType =
+        const skin: WeaponSkinId = f.cosmetics?.weaponSkin ?? 'standard';
+        const wType: WeaponArchetype =
           f.id === 'custom' && f.customSpec
             ? f.customSpec.weaponType
             : f.id === 'grimveil'
@@ -1753,9 +2124,17 @@ export class MangaInkRenderer {
                 ? 'naginata'
                 : f.id === 'kagero'
                   ? 'odachi'
-                  : 'sabre';
+                  : f.id === 'kard'
+                    ? 'cards'
+                    : f.id === 'ignis'
+                      ? 'gauntlets'
+                      : f.id === 'caliber'
+                        ? 'gun'
+                        : f.id === 'sledge'
+                          ? 'sledge'
+                          : 'sabre';
         if (wType === 'sabre') {
-          this.drawHandInkedSabre(c, f.weaponBase.x, f.weaponBase.y, f.weaponTip.x, f.weaponTip.y, f.facing, isHitFlash);
+          this.drawHandInkedSabre(c, f.weaponBase.x, f.weaponBase.y, f.weaponTip.x, f.weaponTip.y, f.facing, isHitFlash, skin);
         } else if (wType === 'scythe') {
           this.drawHandInkedScythe(
             c,
@@ -1765,12 +2144,21 @@ export class MangaInkRenderer {
             f.weaponTip.y,
             f.facing,
             f.state === 'IDLE',
-            isHitFlash
+            isHitFlash,
+            skin
           );
         } else if (wType === 'naginata') {
-          this.drawHandInkedNaginata(c, f.weaponBase.x, f.weaponBase.y, f.weaponTip.x, f.weaponTip.y, f.facing, isHitFlash);
-        } else {
-          this.drawHandInkedOdachi(c, f.weaponBase.x, f.weaponBase.y, f.weaponTip.x, f.weaponTip.y, f.facing, isHitFlash);
+          this.drawHandInkedNaginata(c, f.weaponBase.x, f.weaponBase.y, f.weaponTip.x, f.weaponTip.y, f.facing, isHitFlash, skin);
+        } else if (wType === 'odachi') {
+          this.drawHandInkedOdachi(c, f.weaponBase.x, f.weaponBase.y, f.weaponTip.x, f.weaponTip.y, f.facing, isHitFlash, skin);
+        } else if (wType === 'cards') {
+          this.drawHandInkedCards(c, f, timeSec, isHitFlash, skin);
+        } else if (wType === 'gauntlets') {
+          this.drawHandInkedGauntlets(c, f, shoulderMid, timeSec, isHitFlash, skin);
+        } else if (wType === 'gun') {
+          this.drawHandInkedGun(c, f, waistPt, timeSec, isHitFlash, skin);
+        } else if (wType === 'sledge') {
+          this.drawHandInkedSledge(c, f.weaponBase.x, f.weaponBase.y, f.weaponTip.x, f.weaponTip.y, f.facing, isHitFlash, skin);
         }
       },
     });
@@ -1787,13 +2175,36 @@ export class MangaInkRenderer {
           f.facing,
           f.id,
           isHitFlash,
-          f.customSpec
+          f.customSpec,
+          f.cosmetics?.appearance,
+          timeSec
         ),
     });
 
     primitives.sort((a, b) => a.z - b.z);
     for (const p of primitives) {
       p.draw(ctx);
+    }
+
+    // Active Emote Stamp Callout above head
+    if ((f.emoteTimer ?? 0) > 0 && f.cosmetics?.emote && f.cosmetics.emote !== 'none') {
+      const label = f.cosmetics.emote === 'osu_stamp' ? 'OSU! 押忍' : 'COME FORTH! 抜刀';
+      const bob = Math.sin((f.emoteTimer ?? 0) * 0.25) * 3;
+      const ex = j.head.worldX;
+      const ey = j.head.worldY - 38 + bob;
+      ctx.save();
+      ctx.font = '800 13px "Barlow Condensed", sans-serif';
+      const w = Math.max(84, ctx.measureText(label).width + 20);
+      ctx.fillStyle = '#0D0D0F';
+      ctx.strokeStyle = f.cosmetics.emote === 'osu_stamp' ? '#C8232C' : '#F59E0B';
+      ctx.lineWidth = 2;
+      ctx.fillRect(ex - w * 0.5, ey - 14, w, 22);
+      ctx.strokeRect(ex - w * 0.5, ey - 14, w, 22);
+      ctx.fillStyle = '#FAF7F0';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, ex, ey - 3);
+      ctx.restore();
     }
 
     // Visual Indicators for BLOCK, PARRY_ACTIVE, GUARD_STUN, and Ledge Invuln
@@ -1928,10 +2339,12 @@ export class MangaInkRenderer {
   ): void {
     const j = f.joints;
     const id = f.id;
-    const isLightTone =
+    const appearance = f.cosmetics?.appearance ?? 'classic_washi';
+    const baseLight =
       id === 'custom' && f.customSpec
         ? f.customSpec.inkTone === 'light'
-        : id === 'kuroblade' || id === 'onikaze' || id === 'kagero';
+        : id === 'kuroblade' || id === 'onikaze' || id === 'kagero' || id === 'kard' || id === 'sledge';
+    const isLightTone = appearance === 'midnight_sumi' ? false : baseLight;
     const bulk = id === 'custom' && f.customSpec ? f.customSpec.limbBulkScale : 1.0;
 
     const spineVec = norm(j.pelvis.worldX - shoulderMid.worldX, j.pelvis.worldY - shoulderMid.worldY);
@@ -1956,9 +2369,22 @@ export class MangaInkRenderer {
       y: shoulderMid.worldY + (j.pelvis.worldY - shoulderMid.worldY) * 0.56,
     };
 
-    const shoulderHalfW = (id === 'kagero' ? 11.4 : id === 'kuroblade' ? 9.5 : id === 'onikaze' ? 8.8 : 8.8) * bulk;
-    const waistHalfW = (id === 'kagero' ? 5.6 : id === 'kuroblade' ? 4.4 : 4.0) * bulk;
-    const hipHalfW = (id === 'kagero' ? 7.6 : id === 'kuroblade' ? 6.4 : 5.8) * bulk;
+    const shoulderHalfW =
+      (id === 'kagero'
+        ? 11.4
+        : id === 'sledge'
+          ? 10.6
+          : id === 'kuroblade'
+            ? 9.5
+            : id === 'kard'
+              ? 7.8
+              : id === 'caliber'
+                ? 8.2
+                : 8.8) * bulk;
+    const waistHalfW =
+      (id === 'kagero' ? 5.6 : id === 'sledge' ? 5.4 : id === 'kuroblade' ? 4.4 : id === 'kard' ? 3.5 : 4.0) * bulk;
+    const hipHalfW =
+      (id === 'kagero' ? 7.6 : id === 'sledge' ? 7.3 : id === 'kuroblade' ? 6.4 : id === 'kard' ? 5.2 : 5.8) * bulk;
 
     const buildLegGeometry = (leg: { hip: ProjectedJoint; knee: ProjectedJoint; foot: ProjectedJoint }) => {
       const thighDir = norm(leg.knee.worldX - leg.hip.worldX, leg.knee.worldY - leg.hip.worldY);
@@ -1970,10 +2396,12 @@ export class MangaInkRenderer {
       const kScale = zScale(leg.knee.worldZ);
       const fScale = zScale(leg.foot.worldZ);
 
-      const thighHalf = (id === 'kagero' ? 5.2 : isLightTone ? 4.3 : 3.5) * bulk * kScale;
-      const kneeHalf = (id === 'kagero' ? 4.2 : isLightTone ? 3.5 : 2.8) * bulk * kScale;
-      const midShinHalf = (id === 'kagero' ? 6.6 : isLightTone ? 5.8 : 4.8) * bulk * fScale;
-      const bootFlareHalf = (id === 'kagero' ? 11.2 : isLightTone ? 10.0 : 8.6) * bulk * fScale;
+      const thighHalf = (id === 'kagero' || id === 'sledge' ? 5.2 : isLightTone ? 4.3 : 3.5) * bulk * kScale;
+      const kneeHalf = (id === 'kagero' || id === 'sledge' ? 4.2 : isLightTone ? 3.5 : 2.8) * bulk * kScale;
+      const midShinHalf =
+        (id === 'kagero' || id === 'sledge' ? 6.6 : id === 'ignis' ? 6.8 : isLightTone ? 5.8 : 4.8) * bulk * fScale;
+      const bootFlareHalf =
+        (id === 'kagero' || id === 'sledge' ? 11.2 : id === 'ignis' ? 12.2 : isLightTone ? 10.0 : 8.6) * bulk * fScale;
 
       const midShinX = leg.knee.worldX + (leg.foot.worldX - leg.knee.worldX) * 0.56;
       const midShinY = leg.knee.worldY + (leg.foot.worldY - leg.knee.worldY) * 0.56;
@@ -2103,18 +2531,18 @@ export class MangaInkRenderer {
     ctx.save();
     ctx.clip();
 
-    if (id === 'kuroblade' || (id === 'custom' && isLightTone)) {
+    if (isLightTone && (id === 'kuroblade' || id === 'kard' || id === 'sledge' || id === 'custom')) {
       const bodyGrad = ctx.createLinearGradient(
         shoulderMid.worldX + f.facing * 14,
         shoulderMid.worldY,
         j.pelvis.worldX - f.facing * 14,
         j.pelvis.worldY + 28
       );
-      bodyGrad.addColorStop(0, '#EFEAE0');
-      bodyGrad.addColorStop(0.65, '#DDD6C6');
+      bodyGrad.addColorStop(0, id === 'kard' ? '#FAF7F0' : '#EFEAE0');
+      bodyGrad.addColorStop(0.65, id === 'sledge' ? '#D6CFC2' : '#DDD6C6');
       bodyGrad.addColorStop(1, '#9E9484');
       ctx.fillStyle = bodyGrad;
-    } else if (id === 'onikaze') {
+    } else if (isLightTone && id === 'onikaze') {
       const bodyGrad = ctx.createLinearGradient(
         shoulderMid.worldX + f.facing * 14,
         shoulderMid.worldY,
@@ -2125,7 +2553,7 @@ export class MangaInkRenderer {
       bodyGrad.addColorStop(0.65, '#D4C8B8');
       bodyGrad.addColorStop(1, '#8C8173');
       ctx.fillStyle = bodyGrad;
-    } else if (id === 'kagero') {
+    } else if (isLightTone && id === 'kagero') {
       const bodyGrad = ctx.createLinearGradient(
         shoulderMid.worldX + f.facing * 14,
         shoulderMid.worldY,
@@ -2143,21 +2571,39 @@ export class MangaInkRenderer {
         j.pelvis.worldX - f.facing * 12,
         j.pelvis.worldY + 28
       );
-      bodyGrad.addColorStop(0, '#443F3B');
+      bodyGrad.addColorStop(0, appearance === 'midnight_sumi' ? '#363234' : '#443F3B');
       bodyGrad.addColorStop(0.55, '#1D1B1A');
       bodyGrad.addColorStop(1, '#0D0D0F');
       ctx.fillStyle = bodyGrad;
     }
     ctx.fillRect(f.x - 180, f.y - 220, 360, 320);
 
-    // Subtle crimson waist sash for Onikaze or Custom fighter
-    if (id === 'onikaze' || id === 'custom') {
+    // Subtle crimson waist sash for Onikaze, Custom, or Scarlet Ronin skin
+    if (id === 'onikaze' || id === 'custom' || appearance === 'scarlet_ronin') {
       ctx.strokeStyle = id === 'custom' && f.customSpec ? f.customSpec.accentColor : '#C8232C';
-      ctx.lineWidth = 4.5;
+      ctx.lineWidth = 4.8;
       ctx.beginPath();
       ctx.moveTo(waistPt.x - 12, waistPt.y - 2);
       ctx.lineTo(waistPt.x + 12, waistPt.y + 3);
       ctx.stroke();
+    }
+
+    // Sledge dark pauldron chest plate accent
+    if (id === 'sledge') {
+      ctx.fillStyle = '#181617';
+      ctx.fillRect(shoulderMid.worldX - 13, shoulderMid.worldY - 3, 26, 9);
+    }
+
+    // Ignis blazing ankle flame trim on lower calf
+    if (id === 'ignis') {
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath();
+      ctx.moveTo(frontLeg.midShinX - 12, frontLeg.midShinY - 10);
+      ctx.lineTo(frontLeg.midShinX + 12, frontLeg.midShinY - 12);
+      ctx.lineTo(frontLeg.rightBoot.x + 10, frontLeg.rightBoot.y);
+      ctx.lineTo(frontLeg.leftBoot.x - 10, frontLeg.leftBoot.y);
+      ctx.closePath();
+      ctx.fill();
     }
 
     // Back-edge cel shadow stripe
@@ -2273,12 +2719,14 @@ export class MangaInkRenderer {
     isOffHand: boolean,
     facing: 1 | -1,
     isInFront: boolean,
-    customSpec?: FighterRuntime['customSpec']
+    customSpec?: FighterRuntime['customSpec'],
+    appearance?: string
   ): void {
-    const isLightTone =
+    const baseLight =
       id === 'custom' && customSpec
         ? customSpec.inkTone === 'light'
-        : id === 'kuroblade' || id === 'onikaze' || id === 'kagero';
+        : id === 'kuroblade' || id === 'onikaze' || id === 'kagero' || id === 'kard' || id === 'sledge';
+    const isLightTone = appearance === 'midnight_sumi' ? false : baseLight;
     const rootX = isInFront ? shoulder.worldX + (shoulderMid.worldX - shoulder.worldX) * 0.45 : shoulder.worldX;
     const rootY = isInFront ? shoulder.worldY + (shoulderMid.worldY - shoulder.worldY) * 0.45 : shoulder.worldY;
 
@@ -2421,20 +2869,23 @@ export class MangaInkRenderer {
     facing: 1 | -1,
     id: FighterId,
     hitFlash: boolean,
-    customSpec?: FighterRuntime['customSpec']
+    customSpec?: FighterRuntime['customSpec'],
+    appearance?: string,
+    timeSec = 0
   ): void {
     const r =
-      id === 'kagero'
+      id === 'kagero' || id === 'sledge'
         ? 14.5
         : id === 'kuroblade'
           ? 13.8
           : id === 'custom' && customSpec
             ? 13.2 * customSpec.limbBulkScale
             : 12.8;
-    const isLightTone =
+    const baseLight =
       id === 'custom' && customSpec
         ? customSpec.inkTone === 'light'
-        : id === 'kuroblade' || id === 'onikaze' || id === 'kagero';
+        : id === 'kuroblade' || id === 'onikaze' || id === 'kagero' || id === 'kard' || id === 'sledge';
+    const isLightTone = appearance === 'midnight_sumi' ? false : baseLight;
     ctx.save();
 
     if (hitFlash) {
@@ -2522,7 +2973,24 @@ export class MangaInkRenderer {
     ctx.lineWidth = 3.4;
     ctx.stroke();
 
-    if (id === 'onikaze' || id === 'custom') {
+    // Caliber spiked azure flame crown rising off skull (matches Gun sketch)
+    if (id === 'caliber') {
+      const flicker = Math.sin(timeSec * 9.5) * 2.2;
+      ctx.fillStyle = '#3B82F6';
+      ctx.strokeStyle = '#0D0D0F';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx - facing * 4, cy - r * 0.8);
+      ctx.lineTo(cx - facing * 13, cy - r * 1.85 + flicker);
+      ctx.lineTo(cx - facing * 3, cy - r * 1.35);
+      ctx.lineTo(cx + facing * 1, cy - r * 2.1 - flicker * 0.5);
+      ctx.lineTo(cx + facing * 6, cy - r * 0.85);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    if (id === 'onikaze' || id === 'custom' || appearance === 'scarlet_ronin') {
       ctx.strokeStyle = id === 'custom' && customSpec ? customSpec.accentColor : '#C8232C';
       ctx.lineWidth = 3.0;
       ctx.beginPath();
@@ -2534,6 +3002,12 @@ export class MangaInkRenderer {
     ctx.restore();
   }
 
+  private getWeaponSkinTrim(skin: WeaponSkinId): { accent: string | null; gleam: string } {
+    if (skin === 'vermilion_lacquer') return { accent: '#C8232C', gleam: '#FCA5A5' };
+    if (skin === 'obsidian_gold') return { accent: '#F59E0B', gleam: '#FDE68A' };
+    return { accent: null, gleam: '#FFFFFF' };
+  }
+
   private drawHandInkedSabre(
     ctx: CanvasRenderingContext2D,
     bx: number,
@@ -2541,19 +3015,21 @@ export class MangaInkRenderer {
     tx: number,
     ty: number,
     facing: 1 | -1,
-    hitFlash: boolean
+    hitFlash: boolean,
+    skin: WeaponSkinId = 'standard'
   ): void {
     const dx = tx - bx;
     const dy = ty - by;
     const len = Math.hypot(dx, dy) || 1;
     const angle = Math.atan2(dy, dx);
     const curve = -13 * facing;
+    const trim = this.getWeaponSkinTrim(skin);
 
     ctx.save();
     ctx.translate(bx, by);
     ctx.rotate(angle);
 
-    ctx.fillStyle = hitFlash ? '#C8232C' : '#181617';
+    ctx.fillStyle = hitFlash ? '#C8232C' : trim.accent ?? '#181617';
     ctx.strokeStyle = '#0D0D0F';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -2565,7 +3041,7 @@ export class MangaInkRenderer {
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = hitFlash ? '#C8232C' : '#0D0D0F';
+    ctx.fillStyle = hitFlash ? '#C8232C' : trim.accent ?? '#0D0D0F';
     ctx.beginPath();
     ctx.moveTo(13, -10.5);
     ctx.lineTo(17.5, -3.5);
@@ -2610,8 +3086,8 @@ export class MangaInkRenderer {
     ctx.stroke();
 
     // Crisp metallic specular edge gleam
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = trim.gleam;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(18, 2.2);
     ctx.quadraticCurveTo(len * 0.56, curve + 2.3, len - 2, -0.6);
@@ -2628,13 +3104,15 @@ export class MangaInkRenderer {
     ty: number,
     facing: 1 | -1,
     _isIdleLean: boolean,
-    hitFlash: boolean
+    hitFlash: boolean,
+    skin: WeaponSkinId = 'standard'
   ): void {
     const dx = tx - bx;
     const dy = ty - by;
     const len = Math.hypot(dx, dy) || 1;
     const angle = Math.atan2(dy, dx);
     const bladeDir = -facing;
+    const trim = this.getWeaponSkinTrim(skin);
 
     ctx.save();
     ctx.translate(bx, by);
@@ -2649,10 +3127,10 @@ export class MangaInkRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Paper-white shaft rim highlight
+    // Paper-white or skin shaft rim highlight
     if (!hitFlash) {
-      ctx.strokeStyle = 'rgba(244, 239, 230, 0.55)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = trim.accent ?? 'rgba(244, 239, 230, 0.55)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(2, -1.8);
       ctx.quadraticCurveTo(len * 0.5, 4 * facing - 2.4, len - 6, -2.0);
@@ -2660,7 +3138,7 @@ export class MangaInkRenderer {
     }
 
     const mountX = len - 9;
-    ctx.fillStyle = hitFlash ? '#C8232C' : '#0D0D0F';
+    ctx.fillStyle = hitFlash ? '#C8232C' : trim.accent ?? '#0D0D0F';
     ctx.beginPath();
     ctx.moveTo(mountX - 12, -3 * bladeDir);
     ctx.lineTo(mountX - 20, -16 * bladeDir);
@@ -2681,7 +3159,6 @@ export class MangaInkRenderer {
     ctx.fill();
 
     if (!hitFlash) {
-      // Scratched inner highlights + razor white outer gleam
       ctx.strokeStyle = '#EFECE4';
       ctx.lineWidth = 1.25;
       for (let i = 0; i < 9; i++) {
@@ -2693,8 +3170,8 @@ export class MangaInkRenderer {
         ctx.lineTo(hx - 4.5, hy + 5.5 * bladeDir);
         ctx.stroke();
       }
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.7;
+      ctx.strokeStyle = trim.gleam;
+      ctx.lineWidth = 1.75;
       ctx.beginPath();
       ctx.moveTo(mountX + 8, 4 * bladeDir);
       ctx.quadraticCurveTo(mountX - 18, 39 * bladeDir, mountX - 55, 65 * bladeDir);
@@ -2711,13 +3188,15 @@ export class MangaInkRenderer {
     tx: number,
     ty: number,
     facing: 1 | -1,
-    hitFlash: boolean
+    hitFlash: boolean,
+    skin: WeaponSkinId = 'standard'
   ): void {
     const dx = tx - bx;
     const dy = ty - by;
     const len = Math.hypot(dx, dy) || 1;
     const angle = Math.atan2(dy, dx);
     const bladeStart = len * 0.62;
+    const trim = this.getWeaponSkinTrim(skin);
 
     ctx.save();
     ctx.translate(bx, by);
@@ -2733,7 +3212,7 @@ export class MangaInkRenderer {
     ctx.fill();
 
     if (!hitFlash) {
-      ctx.strokeStyle = '#C8232C';
+      ctx.strokeStyle = trim.accent ?? '#C8232C';
       ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.moveTo(bladeStart - 2, 2);
@@ -2752,8 +3231,8 @@ export class MangaInkRenderer {
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = trim.gleam;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(bladeStart + 4, 1.8);
     ctx.quadraticCurveTo(len * 0.85, 2.8, len - 2, -0.9);
@@ -2769,22 +3248,24 @@ export class MangaInkRenderer {
     tx: number,
     ty: number,
     facing: 1 | -1,
-    hitFlash: boolean
+    hitFlash: boolean,
+    skin: WeaponSkinId = 'standard'
   ): void {
     const dx = tx - bx;
     const dy = ty - by;
     const len = Math.hypot(dx, dy) || 1;
     const angle = Math.atan2(dy, dx);
     const curve = -10 * facing;
+    const trim = this.getWeaponSkinTrim(skin);
 
     ctx.save();
     ctx.translate(bx, by);
     ctx.rotate(angle);
 
-    ctx.fillStyle = hitFlash ? '#C8232C' : '#151314';
+    ctx.fillStyle = hitFlash ? '#C8232C' : trim.accent ?? '#151314';
     ctx.fillRect(-3, -3.2, 22, 6.4);
 
-    ctx.fillStyle = hitFlash ? '#C8232C' : '#0D0D0F';
+    ctx.fillStyle = hitFlash ? '#C8232C' : trim.accent ?? '#0D0D0F';
     ctx.fillRect(17, -12, 5.5, 24);
 
     ctx.beginPath();
@@ -2815,13 +3296,305 @@ export class MangaInkRenderer {
     ctx.lineWidth = 2.0;
     ctx.stroke();
 
-    // White gleam edge + spine rim highlight
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = trim.gleam;
+    ctx.lineWidth = 1.75;
     ctx.beginPath();
     ctx.moveTo(24, 3.3);
     ctx.quadraticCurveTo(len * 0.56, curve + 3.5, len - 2, -0.8);
     ctx.stroke();
+
+    ctx.restore();
+  }
+
+  private drawHandInkedCards(
+    ctx: CanvasRenderingContext2D,
+    f: FighterRuntime,
+    timeSec: number,
+    hitFlash: boolean,
+    skin: WeaponSkinId = 'standard'
+  ): void {
+    const trim = this.getWeaponSkinTrim(skin);
+    const j = f.joints;
+    const isAttacking = f.state.startsWith('ATTACK_');
+
+    // Orbiting tarot / playing cards around Kard, fanning outward toward weaponTip on attack
+    const cards = [
+      { rank: '13', suit: '♥', red: true, offX: -24, offY: -86, rot: -0.25 },
+      { rank: '14', suit: '♠', red: false, offX: 28, offY: -78, rot: 0.2 },
+      { rank: '19', suit: '♦', red: true, offX: 46, offY: -48, rot: 0.35 },
+      { rank: 'B', suit: '♥', red: true, offX: -32, offY: -44, rot: -0.3 },
+      { rank: '12', suit: '♠', red: false, offX: 14, offY: -22, rot: 0.14 },
+    ];
+
+    for (let i = 0; i < cards.length; i++) {
+      const c = cards[i];
+      const bob = Math.sin(timeSec * 4.2 + i * 1.4) * 5;
+      let cx = f.x + c.offX * f.facing;
+      let cy = f.y + c.offY + bob;
+      let rot = c.rot * f.facing + Math.sin(timeSec * 2.6 + i) * 0.12;
+
+      if (isAttacking && i < 3) {
+        const lerpT = 0.58 + i * 0.18;
+        cx = j.rHand.worldX + (f.weaponTip.x - j.rHand.worldX) * lerpT;
+        cy = j.rHand.worldY + (f.weaponTip.y - j.rHand.worldY) * lerpT + (i - 1) * 11;
+        rot = Math.atan2(f.weaponTip.y - f.weaponBase.y, f.weaponTip.x - f.weaponBase.x) + (i - 1) * 0.22;
+      }
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      ctx.fillStyle = hitFlash ? '#C8232C' : '#FAF7F0';
+      ctx.strokeStyle = trim.accent ?? '#0D0D0F';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-7, -10, 14, 20);
+      ctx.strokeRect(-7, -10, 14, 20);
+
+      if (!hitFlash) {
+        ctx.fillStyle = trim.accent ?? (c.red ? '#C8232C' : '#0D0D0F');
+        ctx.font = '800 7px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(c.rank, -5.2, -3.8);
+        ctx.font = '700 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(c.suit, 0, 4.5);
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawHandInkedGauntlets(
+    ctx: CanvasRenderingContext2D,
+    f: FighterRuntime,
+    shoulderMid: ProjectedJoint,
+    timeSec: number,
+    hitFlash: boolean,
+    skin: WeaponSkinId = 'standard'
+  ): void {
+    const trim = this.getWeaponSkinTrim(skin);
+    const j = f.joints;
+    const isAttacking = f.state.startsWith('ATTACK_');
+
+    // Twin towering spectral claw-hands floating above shoulders or surging toward weaponTip on attack
+    const hands = [
+      {
+        x: isAttacking ? f.weaponTip.x : shoulderMid.worldX + f.facing * 42,
+        y: isAttacking ? f.weaponTip.y : shoulderMid.worldY - 12 + Math.sin(timeSec * 5.2) * 4,
+        scale: isAttacking ? 1.15 : 1.0,
+        flip: f.facing,
+      },
+      {
+        x: isAttacking ? (f.weaponBase.x + f.weaponTip.x) * 0.5 : shoulderMid.worldX - f.facing * 44,
+        y: isAttacking ? (f.weaponBase.y + f.weaponTip.y) * 0.5 - 10 : shoulderMid.worldY - 16 + Math.cos(timeSec * 4.8) * 4,
+        scale: 0.92,
+        flip: -f.facing,
+      },
+    ];
+
+    for (const h of hands) {
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      ctx.scale(h.flip * h.scale, h.scale);
+
+      const fireGrad = ctx.createLinearGradient(0, -26, 0, 22);
+      if (hitFlash) {
+        fireGrad.addColorStop(0, '#C8232C');
+        fireGrad.addColorStop(1, '#C8232C');
+      } else if (skin === 'obsidian_gold') {
+        fireGrad.addColorStop(0, '#FEF3C7');
+        fireGrad.addColorStop(0.5, '#F59E0B');
+        fireGrad.addColorStop(1, '#9A3412');
+      } else {
+        fireGrad.addColorStop(0, '#FDE047');
+        fireGrad.addColorStop(0.45, '#F97316');
+        fireGrad.addColorStop(1, '#C8232C');
+      }
+
+      // Spectral clawed fist silhouette from sketch
+      ctx.fillStyle = fireGrad;
+      ctx.strokeStyle = '#0D0D0F';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-12, -24);
+      ctx.lineTo(14, -8);
+      ctx.lineTo(17, 16);
+      ctx.lineTo(10, 24);
+      ctx.lineTo(6, 12);
+      ctx.lineTo(2, 26);
+      ctx.lineTo(-3, 12);
+      ctx.lineTo(-8, 25);
+      ctx.lineTo(-14, 14);
+      ctx.lineTo(-18, 22);
+      ctx.lineTo(-20, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      if (!hitFlash) {
+        ctx.fillStyle = trim.accent ?? '#0D0D0F';
+        ctx.fillRect(-10, -4, 3, 7);
+        ctx.fillRect(-2, -4, 3, 7);
+        ctx.fillRect(6, -4, 3, 7);
+      }
+      ctx.restore();
+    }
+
+    // Small forearm flame aura around real hands
+    for (const pt of [j.lHand, j.rHand]) {
+      ctx.save();
+      ctx.fillStyle = hitFlash ? '#C8232C' : 'rgba(249, 115, 22, 0.82)';
+      ctx.strokeStyle = '#0D0D0F';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(pt.worldX - 6, pt.worldY + 4);
+      ctx.lineTo(pt.worldX, pt.worldY - 12);
+      ctx.lineTo(pt.worldX + 6, pt.worldY + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawHandInkedGun(
+    ctx: CanvasRenderingContext2D,
+    f: FighterRuntime,
+    waistPt: Vec2,
+    timeSec: number,
+    hitFlash: boolean,
+    skin: WeaponSkinId = 'standard'
+  ): void {
+    const trim = this.getWeaponSkinTrim(skin);
+
+    // 1. Hip Backup Holster Pistol (faithful to Gun sketch)
+    ctx.save();
+    ctx.translate(waistPt.x - f.facing * 8, waistPt.y + 4);
+    ctx.rotate(-0.45 * f.facing);
+    ctx.fillStyle = hitFlash ? '#C8232C' : '#0D0D0F';
+    ctx.fillRect(-3, -2, 10 * f.facing, 3.5);
+    ctx.fillRect(-3, 0, 3.5 * f.facing, 8);
+    ctx.restore();
+
+    // 2. Oversized White & Azure Cross Hand-Cannon anchored to weaponBase -> weaponTip
+    const bx = f.weaponBase.x;
+    const by = f.weaponBase.y;
+    const tx = f.weaponTip.x;
+    const ty = f.weaponTip.y;
+    const angle = Math.atan2(ty - by, tx - bx);
+    const cannonLen = Math.max(36, Math.min(54, Math.hypot(tx - bx, ty - by)));
+
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(angle);
+
+    // Cannon Grip
+    ctx.fillStyle = hitFlash ? '#C8232C' : '#6B655D';
+    ctx.strokeStyle = '#0D0D0F';
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(-4, -3, 12, 12);
+    ctx.strokeRect(-4, -3, 12, 12);
+
+    // Cannon Barrel Chassis (flared rectangular housing)
+    ctx.fillStyle = hitFlash ? '#C8232C' : '#FAF7F0';
+    ctx.strokeStyle = '#0D0D0F';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(4, -9);
+    ctx.lineTo(cannonLen, -14);
+    ctx.lineTo(cannonLen, 10);
+    ctx.lineTo(4, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (!hitFlash) {
+      // Iconic Azure Cross Stripe across barrel
+      ctx.fillStyle = trim.accent ?? '#3B82F6';
+      ctx.fillRect(10, -4, cannonLen - 16, 5);
+      ctx.fillRect(cannonLen * 0.48, -10, 6, 17);
+
+      // Dark muzzle bore + blue flame exhaust trailing back over top edge
+      ctx.fillStyle = '#0D0D0F';
+      ctx.beginPath();
+      ctx.arc(cannonLen - 4, -2, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      const flameWave = Math.sin(timeSec * 14) * 2.5;
+      ctx.fillStyle = trim.accent ?? 'rgba(59, 130, 246, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(cannonLen - 6, -13);
+      ctx.quadraticCurveTo(cannonLen * 0.45, -24 + flameWave, 6, -13);
+      ctx.lineTo(14, -10);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawHandInkedSledge(
+    ctx: CanvasRenderingContext2D,
+    bx: number,
+    by: number,
+    tx: number,
+    ty: number,
+    _facing: 1 | -1,
+    hitFlash: boolean,
+    skin: WeaponSkinId = 'standard'
+  ): void {
+    const dx = tx - bx;
+    const dy = ty - by;
+    const len = Math.max(66, Math.hypot(dx, dy) || 72);
+    const angle = Math.atan2(dy, dx);
+    const trim = this.getWeaponSkinTrim(skin);
+
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(angle);
+
+    // Long reinforced industrial steel handle
+    ctx.fillStyle = hitFlash ? '#C8232C' : '#3F3A34';
+    ctx.strokeStyle = '#0D0D0F';
+    ctx.lineWidth = 2.0;
+    ctx.fillRect(-16, -3, len + 8, 6);
+    ctx.strokeRect(-16, -3, len + 8, 6);
+
+    // Pommel cap
+    ctx.fillStyle = hitFlash ? '#C8232C' : trim.accent ?? '#181617';
+    ctx.fillRect(-20, -5, 6, 10);
+
+    // Colossal Double-Headed Foundry Maul Head
+    const hx = len - 12;
+    ctx.fillStyle = hitFlash ? '#C8232C' : '#D6CFC2';
+    ctx.strokeStyle = '#0D0D0F';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.rect(hx - 16, -30, 32, 60);
+    ctx.fill();
+    ctx.stroke();
+
+    if (!hitFlash) {
+      // Heavy bevel collar & twin striker blocks
+      ctx.fillStyle = trim.accent ?? '#575047';
+      ctx.fillRect(hx - 12, -10, 24, 20);
+      ctx.strokeRect(hx - 12, -10, 24, 20);
+
+      // Four industrial rivets
+      ctx.fillStyle = '#0D0D0F';
+      for (const rx of [hx - 9, hx + 9]) {
+        for (const ry of [-22, 22]) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Metallic edge gleam
+      ctx.strokeStyle = trim.gleam;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(hx + 14, -27);
+      ctx.lineTo(hx + 14, 27);
+      ctx.stroke();
+    }
 
     ctx.restore();
   }

@@ -31,9 +31,17 @@ export const MangaPortrait: React.FC<MangaPortraitProps> = ({
         ? 'grimHeadGrad'
         : fighterId === 'onikaze'
           ? 'oniHeadGrad'
-          : fighterId === 'custom'
-            ? 'customHeadGrad'
-            : 'kageroHeadGrad';
+          : fighterId === 'kard'
+            ? 'kardHeadGrad'
+            : fighterId === 'ignis'
+              ? 'ignisHeadGrad'
+              : fighterId === 'caliber'
+                ? 'caliberHeadGrad'
+                : fighterId === 'sledge'
+                  ? 'sledgeHeadGrad'
+                  : fighterId === 'custom'
+                    ? 'customHeadGrad'
+                    : 'kageroHeadGrad';
 
   const customAccent = customSpec?.accentColor ?? '#C8232C';
   const customWeapon = customSpec?.weaponType ?? 'sabre';
@@ -74,6 +82,27 @@ export const MangaPortrait: React.FC<MangaPortraitProps> = ({
           <stop offset="42%" stopColor="#A89F92" />
           <stop offset="76%" stopColor="#4A453F" />
           <stop offset="100%" stopColor="#0D0D0F" />
+        </radialGradient>
+        <radialGradient id="kardHeadGrad" cx="62%" cy="34%" r="68%">
+          <stop offset="0%" stopColor="#FAF7F0" />
+          <stop offset="54%" stopColor="#E4DDD0" />
+          <stop offset="100%" stopColor="#1B191B" />
+        </radialGradient>
+        <radialGradient id="ignisHeadGrad" cx="60%" cy="34%" r="68%">
+          <stop offset="0%" stopColor="#7A7269" />
+          <stop offset="55%" stopColor="#1D1A18" />
+          <stop offset="100%" stopColor="#0D0D0F" />
+        </radialGradient>
+        <radialGradient id="caliberHeadGrad" cx="62%" cy="34%" r="68%">
+          <stop offset="0%" stopColor="#6B7280" />
+          <stop offset="50%" stopColor="#1F2937" />
+          <stop offset="100%" stopColor="#0D0D0F" />
+        </radialGradient>
+        <radialGradient id="sledgeHeadGrad" cx="62%" cy="34%" r="68%">
+          <stop offset="0%" stopColor="#FAF7F0" />
+          <stop offset="50%" stopColor="#D6CFC2" />
+          <stop offset="82%" stopColor="#7C756B" />
+          <stop offset="100%" stopColor="#141214" />
         </radialGradient>
         <radialGradient id="customHeadGrad" cx="62%" cy="34%" r="68%">
           <stop offset="0%" stopColor={customSpec?.inkTone === 'charcoal' ? '#CFC8BA' : '#F5F1E8'} />
@@ -158,6 +187,47 @@ export const MangaPortrait: React.FC<MangaPortraitProps> = ({
           <path d="M 14 14 Q 44 38 72 68 Q 48 34 20 10 Z" fill="#151415" stroke="#0D0D0F" strokeWidth="1.8" />
           <path d="M 20 76 Q 27 54 30 39 L 44 39 Q 48 54 46 76 Z" fill="#D7D0C2" stroke="#0D0D0F" strokeWidth="2.4" />
           <circle cx="37" cy="28" r="14.0" fill={`url(#${gradId})`} stroke="#0D0D0F" strokeWidth="2.6" />
+        </g>
+      )}
+      {fighterId === 'kard' && (
+        <g>
+          {/* Floating Ace/Spade Cards framing silhouette */}
+          <rect x="10" y="16" width="12" height="17" transform="rotate(-14 16 24)" fill="#FAF7F0" stroke="#0D0D0F" strokeWidth="1.8" />
+          <rect x="57" y="13" width="13" height="18" transform="rotate(11 63 22)" fill="#FAF7F0" stroke="#0D0D0F" strokeWidth="1.8" />
+          <rect x="55" y="45" width="12" height="16" transform="rotate(-8 61 53)" fill="#FAF7F0" stroke="#0D0D0F" strokeWidth="1.6" />
+          <path d="M 15 24 L 18 28 L 15 31 L 12 28 Z" fill="#C8232C" />
+          <circle cx="63" cy="22" r="2.2" fill="#0D0D0F" />
+          <path d="M 25 76 Q 31 56 34 40 L 42 40 Q 45 56 43 76 Z" fill="#EFECE4" stroke="#0D0D0F" strokeWidth="2.2" />
+          <circle cx="38" cy="29" r="12.6" fill={`url(#${gradId})`} stroke="#0D0D0F" strokeWidth="2.4" />
+        </g>
+      )}
+      {fighterId === 'ignis' && (
+        <g>
+          {/* Spectral Flame Gauntlet silhouette framing */}
+          <path d="M 10 56 Q 6 32 16 14 Q 24 24 23 38 Q 27 28 30 42 L 22 60 Z" fill="#EA580C" stroke="#0D0D0F" strokeWidth="1.8" />
+          <path d="M 69 56 Q 74 30 62 12 Q 56 24 57 38 Q 52 28 50 42 L 58 60 Z" fill="#EA580C" stroke="#0D0D0F" strokeWidth="1.8" />
+          <path d="M 28 76 Q 33 56 35 41 L 43 41 Q 45 56 44 76 Z" fill="#181617" stroke="#0D0D0F" strokeWidth="2.2" />
+          <circle cx="39" cy="29" r="12.2" fill={`url(#${gradId})`} stroke="#0D0D0F" strokeWidth="2.4" />
+          <path d="M 33 27 L 45 27" stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" />
+        </g>
+      )}
+      {fighterId === 'caliber' && (
+        <g>
+          {/* Azure Flame Hair Plume + Hand-Cannon silhouette */}
+          <path d="M 30 19 Q 22 8 28 5 Q 32 12 36 7 Q 38 14 43 10 Q 44 19 39 24 Z" fill="#3B82F6" stroke="#0D0D0F" strokeWidth="1.5" />
+          <path d="M 42 46 L 73 40 L 70 53 L 45 56 Z" fill="#F8FAFC" stroke="#0D0D0F" strokeWidth="2" />
+          <path d="M 48 47 L 66 44" stroke="#2563EB" strokeWidth="3.2" />
+          <path d="M 24 76 Q 29 56 32 41 L 40 41 Q 42 56 40 76 Z" fill="#141416" stroke="#0D0D0F" strokeWidth="2.2" />
+          <circle cx="36" cy="29" r="12.2" fill={`url(#${gradId})`} stroke="#0D0D0F" strokeWidth="2.4" />
+        </g>
+      )}
+      {fighterId === 'sledge' && (
+        <g>
+          {/* Massive Industrial Sledgehammer across shoulder */}
+          <path d="M 10 68 L 58 26" stroke="#0D0D0F" strokeWidth="3.6" strokeLinecap="round" />
+          <rect x="44" y="9" width="24" height="28" rx="2" transform="rotate(-38 56 23)" fill="#9CA3AF" stroke="#0D0D0F" strokeWidth="2.2" />
+          <path d="M 21 76 Q 27 54 31 39 L 44 39 Q 48 54 46 76 Z" fill="#E5DEC9" stroke="#0D0D0F" strokeWidth="2.4" />
+          <circle cx="36" cy="29" r="13.8" fill={`url(#${gradId})`} stroke="#0D0D0F" strokeWidth="2.5" />
         </g>
       )}
       {fighterId === 'custom' && (

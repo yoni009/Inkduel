@@ -4,6 +4,7 @@ import { GameMode } from '../engine/types';
 
 interface PauseOverlayProps {
   mode: GameMode;
+  stageName?: string;
   onResume: () => void;
   onRestart: () => void;
   onSwitchCharacters: () => void;
@@ -12,6 +13,7 @@ interface PauseOverlayProps {
 
 export const PauseOverlay: React.FC<PauseOverlayProps> = ({
   mode,
+  stageName,
   onResume,
   onRestart,
   onSwitchCharacters,
@@ -20,11 +22,16 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
   return (
     <div className="fixed inset-0 z-40 bg-[#0D0D0F]/80 flex items-center justify-center p-4">
       <div className="bg-[#EFECE4] text-[#0D0D0F] border-2 border-[#0D0D0F] max-w-lg w-full p-5 sm:p-6 shadow-[8px_8px_0px_#C8232C] max-h-[90vh] overflow-y-auto">
-        <div className="flex items-baseline justify-between pb-3 border-b-2 border-[#0D0D0F]">
-          <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl tracking-wide leading-none">
-            PAUSED
-          </h2>
-          <span className="font-mono-tabular text-xs font-bold text-[#C8232C]">
+        <div className="flex items-baseline justify-between gap-2 pb-3 border-b-2 border-[#0D0D0F]">
+          <div>
+            <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl tracking-wide leading-none">
+              PAUSED
+            </h2>
+            {stageName && (
+              <div className="text-[11px] font-mono-tabular text-[#0D0D0F]/70 mt-0.5">{stageName}</div>
+            )}
+          </div>
+          <span className="font-mono-tabular text-xs font-bold text-[#C8232C] shrink-0">
             ESC / P TO RESUME
           </span>
         </div>
@@ -80,7 +87,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
               <div>Ground & Air: J / K (+ Dir)</div>
               <div>Recovery / GP: Air Up+K / Down+K</div>
               <div>Air Dodge / GC: L (Neutral → Atk)</div>
-              <div>Guard / Super: Shift / I or U</div>
+              <div>Guard / Super / Emote: Shift / I / T</div>
             </div>
             <div className="space-y-1">
               <div className="font-bold text-[#1E40AF]">Player 2 & Mechanics</div>

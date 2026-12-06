@@ -1,6 +1,23 @@
-export type FighterId = 'kuroblade' | 'grimveil' | 'onikaze' | 'kagero' | 'custom';
+export type FighterId =
+  | 'kuroblade'
+  | 'grimveil'
+  | 'onikaze'
+  | 'kagero'
+  | 'kard'
+  | 'ignis'
+  | 'caliber'
+  | 'sledge'
+  | 'custom';
 
-export type WeaponArchetype = 'sabre' | 'scythe' | 'naginata' | 'odachi';
+export type WeaponArchetype =
+  | 'sabre'
+  | 'scythe'
+  | 'naginata'
+  | 'odachi'
+  | 'cards'
+  | 'gauntlets'
+  | 'gun'
+  | 'sledge';
 
 export interface CustomFighterSpec {
   name: string;
@@ -21,6 +38,96 @@ export type GameMode = '1p_ai' | '2p_local' | 'cpu_vs_cpu' | 'training';
 export type AIDifficulty = 'calm' | 'fierce' | 'master';
 
 export type GameScreenState = 'TITLE_MENU' | 'PLAYING' | 'GAME_OVER';
+
+export type StageId =
+  | 'old-tokyo'
+  | 'shrine-stairs'
+  | 'abandoned-dojo'
+  | 'moonlit-shrine'
+  | 'kyoto-market'
+  | 'bamboo-forest'
+  | 'rainy-tokyo'
+  | 'mountain-temple'
+  | 'train-station'
+  | 'autumn-courtyard'
+  | 'snow-shrine'
+  | 'rooftops'
+  | 'riverside'
+  | 'ancient-castle'
+  | 'ink-garden';
+
+export type StageWeatherKind =
+  | 'petals'
+  | 'rain'
+  | 'snow'
+  | 'leaves'
+  | 'embers'
+  | 'bamboo'
+  | 'mist';
+
+export interface StageDefinition {
+  id: StageId;
+  number: string;
+  name: string;
+  jpName: string;
+  description: string;
+  visualIdentity: string;
+  weather: StageWeatherKind;
+  accentColor: string;
+  backdropUrl: string | null;
+  assetStatus: 'ready' | 'pending_generation';
+  assetDirectory: string;
+  generationPrompt: string;
+}
+
+export type CosmeticCategory =
+  | 'weapon_skin'
+  | 'appearance'
+  | 'victory_pose'
+  | 'ko_effect'
+  | 'special_vfx'
+  | 'emote'
+  | 'profile';
+
+export type WeaponSkinId = 'standard' | 'vermilion_lacquer' | 'obsidian_gold';
+export type AppearanceId = 'classic_washi' | 'midnight_sumi' | 'scarlet_ronin';
+export type VictoryPoseId = 'calm_guard' | 'blade_salute' | 'meditation_kneel';
+export type KoEffectId = 'ink_pillar' | 'sakura_tempest' | 'shatter_seal';
+export type SpecialVfxId = 'sumi_brush' | 'gold_leaf_arc' | 'blood_moon_flare';
+export type EmoteId = 'none' | 'osu_stamp' | 'draw_challenge';
+export type ProfileStyleId = 'wandering_blade' | 'shogunate_seal' | 'phantom_inksmith';
+
+export interface CosmeticItem {
+  id: string;
+  category: CosmeticCategory;
+  name: string;
+  jpLabel: string;
+  description: string;
+  price: number;
+  featured?: boolean;
+  previewSwatch: string;
+  previewAccent: string;
+}
+
+export interface PlayerCosmeticLoadout {
+  weaponSkin: WeaponSkinId;
+  appearance: AppearanceId;
+  victoryPose: VictoryPoseId;
+  koEffect: KoEffectId;
+  specialVfx: SpecialVfxId;
+  emote: EmoteId;
+  profile: ProfileStyleId;
+}
+
+export interface GameSettings {
+  masterVolume: number;
+  muted: boolean;
+  screenShake: boolean;
+  environmentalParticles: boolean;
+  backgroundParallax: boolean;
+  hitCallouts: boolean;
+  controllerNavigation: boolean;
+}
 
 export type JointName =
   | 'pelvis'
@@ -203,6 +310,7 @@ export interface FighterRuntime {
   id: FighterId;
   name: string;
   customSpec?: CustomFighterSpec;
+  cosmetics?: PlayerCosmeticLoadout;
   x: number;
   y: number;
   vx: number;
@@ -276,6 +384,7 @@ export interface FighterRuntime {
   smearTrail: SmearPoint[];
   afterimages: AfterimageSnapshot[];
   lastHitFrame: number;
+  emoteTimer?: number;
 }
 
 export interface SplatterBlob {

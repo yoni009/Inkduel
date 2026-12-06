@@ -1,33 +1,57 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Swords,
-  Users,
-  Keyboard,
   ArrowLeft,
-  ShoppingBag,
-  Lock,
+  Bot,
   Check,
+  ChevronRight,
   Coins,
   Gamepad2,
+  Lock,
+  MapPin,
+  Settings,
+  ShoppingBag,
+  Sparkles,
+  Swords,
   Target,
-  Bot,
-  ChevronRight,
+  Users,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
-import { solveFighterSkeleton } from '../engine/poses';
+import {
+  COSMETIC_CATALOG,
+  COSMETIC_CATEGORY_LABELS,
+  DEFAULT_COSMETIC_LOADOUT,
+  DEFAULT_GAME_SETTINGS,
+  applyCosmeticToLoadout,
+  isCosmeticEquipped,
+} from '../engine/cosmetics';
 import { MangaInkRenderer } from '../engine/renderer';
 import { FIGHTER_ROSTER, getFighterProfile } from '../engine/roster';
+import { STAGE_CATALOG, getStageById } from '../engine/stages';
 import {
   AIDifficulty,
-  ALL_JOINTS,
+  CosmeticCategory,
+  CosmeticItem,
   FighterId,
-  FighterRuntime,
   GameMode,
-  JointName,
-  WeaponArchetype,
+  GameSettings,
+  PlayerCosmeticLoadout,
+  StageDefinition,
+  StageId,
+  StageWeatherKind,
+  VictoryPoseId,
 } from '../engine/types';
+import { LiveFighterCanvas } from './LiveFighterCanvas';
 import { MangaPortrait } from './MangaPortrait';
+import { WeaponSilhouetteSvg } from './WeaponSilhouetteSvg';
 
-export type MenuSection = 'HOME' | 'SELECT' | 'SHOP' | 'CONTROLS';
+export type MenuSection = 'HOME' | 'SELECT' | 'FIGHTERS' | 'ARMORY' | 'STAGES' | 'SETTINGS';
+
+type ArmoryTab = 'fighters' | CosmeticCategory;
+
+type PendingPurchase =
+  | { kind: 'fighter'; id: FighterId; name: string; price: number; subtitle: string }
+  | { kind: 'cosmetic'; item: CosmeticItem };
 
 interface TitleScreenProps {
   initialSection?: MenuSection;
@@ -37,115 +61,62 @@ interface TitleScreenProps {
   difficulty: AIDifficulty;
   matchStocks: 2 | 3 | 5;
   matchSeconds: 120 | 180 | 300;
+  selectedStageId: StageId;
   inkCoins: number;
   unlockedFighters: FighterId[];
+  ownedCosmetics: string[];
+  p1Cosmetics: PlayerCosmeticLoadout;
+  settings: GameSettings;
   onSelectP1: (id: FighterId) => void;
   onSelectP2: (id: FighterId) => void;
   onSelectMode: (mode: GameMode) => void;
   onSelectDifficulty: (diff: AIDifficulty) => void;
   onSelectStocks: (stocks: 2 | 3 | 5) => void;
   onSelectTime: (seconds: 120 | 180 | 300) => void;
+  onSelectStage: (stageId: StageId) => void;
   onPurchaseFighter: (id: FighterId) => void;
+  onPurchaseCosmetic: (id: string) => void;
+  onEquipCosmetic: (item: CosmeticItem) => void;
+  onUpdateSettings: (next: GameSettings) => void;
   onStartDuel: (overrideMode?: GameMode) => void;
   onStartPractice: () => void;
 }
 
-function createPreviewFighter(id: FighterId, facing: 1 | -1): FighterRuntime {
-  const joints = {} as Record<JointName, { name: JointName; worldX: number; worldY: number; worldZ: number }>;
-  for (const j of ALL_JOINTS) {
-    joints[j] = { name: j, worldX: 0, worldY: 0, worldZ: 0 };
-  }
-  return {
-    slot: facing === 1 ? 1 : 2,
-    id,
-    name: getFighterProfile(id).name,
-    x: 0,
-    y: 0,
-    vx: 0,
-    vy: 0,
-    facing,
-    yawAngle: facing * 1.18,
-    targetYaw: facing * 1.18,
-    state: 'IDLE',
-    stateFrame: 0,
-    totalStateFrames: 0,
-    damagePercent: 0,
-    stocks: 3,
-    guardMeter: 100,
-    superMeter: 0,
-    guardBroken: false,
-    jumpsRemaining: 3,
-    grounded: true,
-    coyoteTimer: 0,
-    walkPhase: 0,
-    dropThroughTimer: 0,
-    downTapTimer: 0,
-    downHoldPlatformFrames: 0,
-    airDodgeCooldown: 0,
-    airDodgeDirX: 0,
-    airDodgeDirY: 0,
-    chaseDodgeTimer: 0,
-    hitConfirmTimer: 0,
-    isChaseDodge: false,
-    isGravityCancel: false,
-    recoveryUsedInAir: false,
-    wallSide: null,
-    wallJumpCooldown: 0,
-    fastFalling: false,
-    ledgeSide: null,
-    ledgeCooldown: 0,
-    techBufferTimer: 0,
-    techDir: 0,
-    techWindowFrames: 0,
-    knockdownHasBounced: false,
-    wasLaunched: false,
-    pendingLaunch: null,
-    diAngleDeltaDeg: 0,
-    comboCount: 0,
-    comboDamage: 0,
-    comboResetTimer: 0,
-    hitstopTimer: 0,
-    hitstunTimer: 0,
-    hitstunTotal: 0,
-    turnTimer: 0,
-    invulnTimer: 0,
-    parrySuccessTimer: 0,
-    superFlashTimer: 0,
-    flashTimer: 0,
-    shakeIntensity: 0,
-    comboStep: 0,
-    attackInstanceId: 1,
-    hitByAttackIds: new Set<number>(),
-    inputBuffer: null,
-    prevInput: {
-      left: false,
-      right: false,
-      up: false,
-      down: false,
-      light: false,
-      heavy: false,
-      dash: false,
-      guard: false,
-      special: false,
-    },
-    joints,
-    weaponBase: { x: 0, y: -50, z: 0 },
-    weaponTip: { x: facing * 40, y: -60, z: 0 },
-    ikTargetL: { x: -20, y: 0 },
-    ikTargetR: { x: 20, y: 0 },
-    wasFootGroundedL: true,
-    wasFootGroundedR: true,
-    smearTrail: [],
-    afterimages: [],
-    lastHitFrame: -1,
-  };
-}
+const WEATHER_LABELS: Record<StageWeatherKind, string> = {
+  petals: 'Drifting Petals',
+  rain: 'Ink Rain',
+  snow: 'Paper Snowfall',
+  leaves: 'Maple Leaves',
+  embers: 'Shrine Embers',
+  bamboo: 'Bamboo Leaves',
+  mist: 'Valley Mist',
+};
 
-const MenuBackdropCanvas: React.FC<{ pointerX: number }> = ({ pointerX }) => {
+const ARMORY_TABS: { id: ArmoryTab; label: string }[] = [
+  { id: 'fighters', label: 'Fighters' },
+  { id: 'weapon_skin', label: COSMETIC_CATEGORY_LABELS.weapon_skin },
+  { id: 'appearance', label: COSMETIC_CATEGORY_LABELS.appearance },
+  { id: 'victory_pose', label: COSMETIC_CATEGORY_LABELS.victory_pose },
+  { id: 'ko_effect', label: COSMETIC_CATEGORY_LABELS.ko_effect },
+  { id: 'special_vfx', label: COSMETIC_CATEGORY_LABELS.special_vfx },
+  { id: 'emote', label: COSMETIC_CATEGORY_LABELS.emote },
+  { id: 'profile', label: COSMETIC_CATEGORY_LABELS.profile },
+];
+
+const MenuBackdropCanvas: React.FC<{
+  pointerX: number;
+  stage: StageDefinition;
+  settings: GameSettings;
+}> = ({ pointerX, stage, settings }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<MangaInkRenderer | null>(null);
   const pointerRef = useRef(pointerX);
+  const stageRef = useRef(stage);
+  const settingsRef = useRef(settings);
+
   pointerRef.current = pointerX;
+  stageRef.current = stage;
+  settingsRef.current = settings;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -171,7 +142,15 @@ const MenuBackdropCanvas: React.FC<{ pointerX: number }> = ({ pointerX }) => {
 
       ctx.save();
       ctx.scale(dpr, dpr);
-      renderer.renderMenuBackdrop(ctx, w, h, (now - startMs) * 0.001, pointerRef.current);
+      renderer.renderMenuBackdrop(
+        ctx,
+        w,
+        h,
+        (now - startMs) * 0.001,
+        pointerRef.current,
+        stageRef.current,
+        settingsRef.current
+      );
       ctx.restore();
 
       rafId = requestAnimationFrame(tick);
@@ -190,132 +169,6 @@ const MenuBackdropCanvas: React.FC<{ pointerX: number }> = ({ pointerX }) => {
   );
 };
 
-interface LiveFighterCanvasProps {
-  fighterId: FighterId;
-  facing: 1 | -1;
-  accentColor?: string;
-  previewStrikeKey?: number;
-}
-
-const LiveFighterCanvas: React.FC<LiveFighterCanvasProps> = ({
-  fighterId,
-  facing,
-  accentColor = '#C8232C',
-  previewStrikeKey = 0,
-}) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const rendererRef = useRef<MangaInkRenderer | null>(null);
-  const strikeFramesRef = useRef(0);
-
-  useEffect(() => {
-    if (previewStrikeKey > 0) {
-      strikeFramesRef.current = 1;
-    }
-  }, [previewStrikeKey]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    if (!rendererRef.current) {
-      rendererRef.current = new MangaInkRenderer();
-    }
-    const renderer = rendererRef.current;
-    const fighter = createPreviewFighter(fighterId, facing);
-    let frameCount = 0;
-    let rafId = 0;
-
-    const tick = () => {
-      frameCount++;
-
-      const yawBreath = Math.sin(frameCount * 0.022) * 0.12;
-      fighter.yawAngle = facing * 1.15 + yawBreath;
-
-      if (strikeFramesRef.current > 0 && strikeFramesRef.current <= 28) {
-        fighter.state = 'ATTACK_LIGHT_2';
-        fighter.stateFrame = strikeFramesRef.current;
-        solveFighterSkeleton(fighter, () => 0, { startup: 6, active: 8, recovery: 14 });
-        strikeFramesRef.current++;
-        if (strikeFramesRef.current > 28) {
-          strikeFramesRef.current = 0;
-        }
-      } else {
-        fighter.state = 'IDLE';
-        fighter.stateFrame = frameCount;
-        solveFighterSkeleton(fighter, () => 0);
-      }
-
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const rect = canvas.getBoundingClientRect();
-      const targetW = Math.max(1, Math.floor(rect.width * dpr));
-      const targetH = Math.max(1, Math.floor(rect.height * dpr));
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
-      }
-
-      ctx.save();
-      ctx.scale(dpr, dpr);
-      renderer.renderShowcaseFighter(ctx, rect.width, rect.height, fighter, true, accentColor);
-      ctx.restore();
-
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [fighterId, facing, accentColor]);
-
-  return (
-    <canvas
-      ref={canvasRef}
-      onClick={() => {
-        strikeFramesRef.current = 1;
-      }}
-      className="block w-full h-full cursor-pointer"
-    />
-  );
-};
-
-const WeaponSilhouetteSvg: React.FC<{ weaponType: WeaponArchetype; accentColor?: string }> = ({
-  weaponType,
-  accentColor = '#C8232C',
-}) => {
-  return (
-    <svg viewBox="0 0 120 28" className="w-20 h-5 shrink-0" aria-hidden="true">
-      {weaponType === 'sabre' && (
-        <g>
-          <path d="M 8 20 Q 52 19 112 6 Q 82 22 24 23 Z" fill="#0D0D0F" />
-          <path d="M 10 21 L 24 18 M 22 14 L 25 25" stroke={accentColor} strokeWidth="2.5" strokeLinecap="round" />
-        </g>
-      )}
-      {weaponType === 'scythe' && (
-        <g>
-          <path d="M 10 18 L 98 11" stroke="#0D0D0F" strokeWidth="3.5" strokeLinecap="round" />
-          <path d="M 84 11 Q 112 4 116 24 Q 98 15 80 14 Z" fill="#0D0D0F" />
-          <path d="M 94 12 L 106 16" stroke={accentColor} strokeWidth="1.5" strokeLinecap="round" />
-        </g>
-      )}
-      {weaponType === 'naginata' && (
-        <g>
-          <path d="M 6 16 L 86 14" stroke="#0D0D0F" strokeWidth="3" strokeLinecap="round" />
-          <path d="M 84 14 Q 104 8 116 11 Q 103 18 84 17 Z" fill="#0D0D0F" />
-          <path d="M 82 16 Q 74 22 68 24" stroke={accentColor} strokeWidth="2.8" strokeLinecap="round" fill="none" />
-        </g>
-      )}
-      {weaponType === 'odachi' && (
-        <g>
-          <path d="M 8 18 L 28 17" stroke="#0D0D0F" strokeWidth="3.5" strokeLinecap="round" />
-          <line x1="29" y1="9" x2="29" y2="24" stroke={accentColor} strokeWidth="3" />
-          <path d="M 30 14 Q 76 13 116 7 Q 90 19 30 19 Z" fill="#0D0D0F" />
-        </g>
-      )}
-    </svg>
-  );
-};
-
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   initialSection = 'HOME',
   p1Id,
@@ -324,29 +177,59 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   difficulty,
   matchStocks,
   matchSeconds,
+  selectedStageId,
   inkCoins,
   unlockedFighters,
+  ownedCosmetics,
+  p1Cosmetics,
+  settings,
   onSelectP1,
   onSelectP2,
   onSelectMode,
   onSelectDifficulty,
   onSelectStocks,
   onSelectTime,
+  onSelectStage,
   onPurchaseFighter,
+  onPurchaseCosmetic,
+  onEquipCosmetic,
+  onUpdateSettings,
   onStartDuel,
   onStartPractice,
 }) => {
   const [section, setSection] = useState<MenuSection>(initialSection);
+  const [homeFocusIdx, setHomeFocusIdx] = useState(0);
   const [gamepadNames, setGamepadNames] = useState<string[]>([]);
   const [pointerParallaxX, setPointerParallaxX] = useState(0);
   const [p1StrikeTick, setP1StrikeTick] = useState(0);
+  const [p1EmoteTick, setP1EmoteTick] = useState(0);
   const [p2StrikeTick, setP2StrikeTick] = useState(0);
   const [activeSelectSlot, setActiveSelectSlot] = useState<1 | 2>(1);
+
+  // Fighters Codex state
+  const [codexFighterId, setCodexFighterId] = useState<FighterId>(p1Id);
+  const [codexPoseMode, setCodexPoseMode] = useState<'idle' | 'victory'>('idle');
+  const [codexStrikeTick, setCodexStrikeTick] = useState(0);
+
+  // Armory Store state
+  const [armoryTab, setArmoryTab] = useState<ArmoryTab>('fighters');
+  const [previewCosmetic, setPreviewCosmetic] = useState<CosmeticItem | null>(null);
+  const [armoryStrikeTick, setArmoryStrikeTick] = useState(0);
+  const [armoryEmoteTick, setArmoryEmoteTick] = useState(0);
+  const [pendingPurchase, setPendingPurchase] = useState<PendingPurchase | null>(null);
+
+  // Stages Showcase state
+  const [inspectedStageId, setInspectedStageId] = useState<StageId>(selectedStageId);
 
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
 
+  useEffect(() => {
+    setInspectedStageId(selectedStageId);
+  }, [selectedStageId]);
+
+  // Gamepad detection
   useEffect(() => {
     const scan = () => {
       if (!navigator.getGamepads) return;
@@ -369,8 +252,138 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     };
   }, []);
 
+  const homeActions = useMemo(
+    () => [
+      {
+        id: 'play',
+        label: 'PLAY',
+        sub: '1P · 2P · CPU Duel',
+        action: () => {
+          setActiveSelectSlot(1);
+          setSection('SELECT');
+        },
+      },
+      {
+        id: 'fighters',
+        label: 'FIGHTERS',
+        sub: '8 Ink Warriors',
+        action: () => {
+          setCodexFighterId(p1Id);
+          setSection('FIGHTERS');
+        },
+      },
+      {
+        id: 'armory',
+        label: 'ARMORY',
+        sub: `${inkCoins} Coins`,
+        action: () => setSection('ARMORY'),
+      },
+      {
+        id: 'stages',
+        label: 'STAGES',
+        sub: `${getStageById(selectedStageId).number} · ${getStageById(selectedStageId).name.split(' — ')[0]}`,
+        action: () => setSection('STAGES'),
+      },
+      {
+        id: 'practice',
+        label: 'PRACTICE',
+        sub: 'Training Dojo',
+        action: () => onStartPractice(),
+      },
+      {
+        id: 'settings',
+        label: 'SETTINGS',
+        sub: 'Audio & Controls',
+        action: () => setSection('SETTINGS'),
+      },
+    ],
+    [inkCoins, onStartPractice, p1Id, selectedStageId]
+  );
+
+  // Keyboard menu navigation (Home stack + Escape back)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (pendingPurchase) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          setPendingPurchase(null);
+        }
+        return;
+      }
+
+      if (section !== 'HOME') {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          setSection('HOME');
+        }
+        return;
+      }
+
+      if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+        e.preventDefault();
+        setHomeFocusIdx((i) => (i + 1) % homeActions.length);
+      } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+        e.preventDefault();
+        setHomeFocusIdx((i) => (i - 1 + homeActions.length) % homeActions.length);
+      } else if (e.code === 'Enter' || e.code === 'Space') {
+        const activeEl = document.activeElement;
+        if (activeEl && activeEl.tagName === 'BUTTON') return;
+        e.preventDefault();
+        homeActions[homeFocusIdx]?.action();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [homeActions, homeFocusIdx, pendingPurchase, section]);
+
+  // Gamepad menu navigation when enabled
+  useEffect(() => {
+    if (!settings.controllerNavigation || pendingPurchase) return;
+    let rafId = 0;
+    let lastUp = false;
+    let lastDown = false;
+    let lastConfirm = false;
+    let lastBack = false;
+
+    const poll = () => {
+      const pads = navigator.getGamepads?.();
+      if (pads) {
+        for (let i = 0; i < pads.length; i++) {
+          const gp = pads[i];
+          if (!gp || !gp.connected) continue;
+          const axisY = gp.axes[1] ?? 0;
+          const up = Boolean(gp.buttons[12]?.pressed || axisY < -0.55);
+          const down = Boolean(gp.buttons[13]?.pressed || axisY > 0.55);
+          const confirm = Boolean(gp.buttons[0]?.pressed);
+          const back = Boolean(gp.buttons[1]?.pressed);
+
+          if (section === 'HOME') {
+            if (down && !lastDown) setHomeFocusIdx((idx) => (idx + 1) % homeActions.length);
+            if (up && !lastUp) setHomeFocusIdx((idx) => (idx - 1 + homeActions.length) % homeActions.length);
+            if (confirm && !lastConfirm) homeActions[homeFocusIdx]?.action();
+          } else if (back && !lastBack) {
+            setSection('HOME');
+          }
+
+          lastUp = up;
+          lastDown = down;
+          lastConfirm = confirm;
+          lastBack = back;
+          break;
+        }
+      }
+      rafId = requestAnimationFrame(poll);
+    };
+    rafId = requestAnimationFrame(poll);
+    return () => cancelAnimationFrame(rafId);
+  }, [homeActions, homeFocusIdx, pendingPurchase, section, settings.controllerNavigation]);
+
+  const activeStage = getStageById(selectedStageId);
+  const inspectedStage = getStageById(inspectedStageId);
   const p1Info = getFighterProfile(p1Id);
   const p2Info = getFighterProfile(p2Id);
+  const codexInfo = getFighterProfile(codexFighterId);
 
   const p1SlotLabel = mode === 'cpu_vs_cpu' ? 'CPU 1' : 'Player 1';
   const p2SlotLabel =
@@ -387,7 +400,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     const isCpuSlot = (isP1 && mode === 'cpu_vs_cpu') || (!isP1 && mode !== '2p_local');
     const unlocked = unlockedFighters.includes(fighterId) || isCpuSlot;
     if (!unlocked) {
-      setSection('SHOP');
+      setArmoryTab('fighters');
+      setSection('ARMORY');
       return;
     }
     if (isP1) {
@@ -399,31 +413,121 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     }
   };
 
+  const featuredCosmetics = useMemo(
+    () => COSMETIC_CATALOG.filter((item) => item.featured),
+    []
+  );
+
+  const armoryCosmeticList = useMemo(() => {
+    if (armoryTab === 'fighters') return [];
+    return COSMETIC_CATALOG.filter((item) => item.category === armoryTab);
+  }, [armoryTab]);
+
+  const armoryPreviewLoadout = useMemo(() => {
+    if (!previewCosmetic) return p1Cosmetics;
+    return applyCosmeticToLoadout(p1Cosmetics, previewCosmetic);
+  }, [p1Cosmetics, previewCosmetic]);
+
+  const armoryVictoryPose: VictoryPoseId | undefined =
+    armoryTab === 'victory_pose'
+      ? armoryPreviewLoadout.victoryPose
+      : previewCosmetic?.category === 'victory_pose'
+        ? (previewCosmetic.id.split(':')[1] as VictoryPoseId)
+        : undefined;
+
+  const profileClass =
+    p1Cosmetics.profile === 'phantom_inksmith'
+      ? 'bg-[#0D0D0F] text-[#FAF7F0] border-[#F59E0B] shadow-[3px_3px_0px_#F59E0B]'
+      : p1Cosmetics.profile === 'shogunate_seal'
+        ? 'bg-[#FAF7F0]/95 text-[#0D0D0F] border-[#C8232C] shadow-[3px_3px_0px_#C8232C]'
+        : 'bg-[#EFECE4]/92 text-[#0D0D0F] border-[#0D0D0F] shadow-[3px_3px_0px_#0D0D0F]';
+
+  const confirmPurchase = () => {
+    if (!pendingPurchase) return;
+    if (pendingPurchase.kind === 'fighter') {
+      onPurchaseFighter(pendingPurchase.id);
+    } else {
+      onPurchaseCosmetic(pendingPurchase.item.id);
+      onEquipCosmetic(pendingPurchase.item);
+    }
+    setPendingPurchase(null);
+  };
+
   return (
     <div
       onPointerMove={(e) => {
         const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
         setPointerParallaxX(nx);
       }}
-      className="relative z-30 min-h-screen w-full text-[#0D0D0F] flex flex-col justify-between overflow-x-hidden overflow-y-auto"
+      className="relative z-30 h-screen h-[100dvh] w-full text-[#0D0D0F] flex flex-col justify-between overflow-x-hidden overflow-y-auto"
     >
-      <MenuBackdropCanvas pointerX={pointerParallaxX} />
+      <MenuBackdropCanvas pointerX={pointerParallaxX} stage={activeStage} settings={settings} />
 
-      {/* Sub-Screen Top Navigation Bar */}
+      {/* Top Navigation Bar on Sub-Screens */}
       {section !== 'HOME' && (
-        <header className="relative z-20 max-w-7xl w-full mx-auto px-4 sm:px-8 pt-4 pb-2 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={() => setSection('HOME')}
-            className="flex items-baseline gap-2.5 text-left cursor-pointer whitespace-nowrap shrink-0 group"
-          >
-            <h1 className="font-display font-extrabold italic text-3xl sm:text-4xl tracking-tight text-[#0D0D0F] leading-none group-hover:text-[#C8232C] transition-colors">
-              INK DUEL
-            </h1>
-          </button>
+        <header className="relative z-20 max-w-7xl w-full mx-auto px-4 sm:px-8 pt-4 pb-2 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSection('HOME')}
+              className="flex items-center gap-1.5 px-3 py-1 bg-[#EFECE4]/95 border-2 border-[#0D0D0F] text-[#0D0D0F] font-display font-bold text-sm sm:text-base clip-manga-blade hover:bg-[#0D0D0F] hover:text-[#EFECE4] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Menu</span>
+            </button>
 
-          <div className="flex items-center gap-4 shrink-0">
-            <span className="inline-flex items-center gap-1.5 text-xs font-mono-tabular font-bold text-[#0D0D0F] bg-[#EFECE4]/90 border border-[#0D0D0F]/35 px-2.5 py-1 clip-manga-blade">
+            <button
+              type="button"
+              onClick={() => setSection('HOME')}
+              className="text-left cursor-pointer whitespace-nowrap shrink-0 group"
+            >
+              <h1 className="font-display font-extrabold italic text-2xl sm:text-3xl tracking-tight text-[#0D0D0F] leading-none drop-shadow-[2px_2px_0px_rgba(244,239,230,0.95)] group-hover:text-[#C8232C] transition-colors">
+                INK DUEL
+              </h1>
+            </button>
+          </div>
+
+          <nav
+            className="flex flex-wrap items-center gap-1 order-3 md:order-2 w-full md:w-auto"
+            aria-label="Section Quick Links"
+          >
+            {(
+              [
+                { id: 'SELECT', label: 'Play' },
+                { id: 'FIGHTERS', label: 'Fighters' },
+                { id: 'ARMORY', label: 'Armory' },
+                { id: 'STAGES', label: 'Stages' },
+                { id: 'SETTINGS', label: 'Settings' },
+              ] as { id: MenuSection; label: string }[]
+            ).map((nav) => (
+              <button
+                key={nav.id}
+                type="button"
+                onClick={() => setSection(nav.id)}
+                className={`px-3 py-1 font-display font-bold text-sm sm:text-base clip-manga-blade transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  section === nav.id
+                    ? 'bg-[#C8232C] text-[#FAF7F0]'
+                    : 'bg-[#EFECE4]/88 text-[#0D0D0F] border border-[#0D0D0F]/35 hover:bg-[#0D0D0F] hover:text-[#FAF7F0]'
+                }`}
+              >
+                {nav.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSection('STAGES')}
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-mono-tabular font-bold text-[#0D0D0F] bg-[#EFECE4]/92 border border-[#0D0D0F]/35 px-2.5 py-1 clip-manga-blade hover:border-[#C8232C] cursor-pointer whitespace-nowrap"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#C8232C]" />
+              <span>
+                {activeStage.number} · {activeStage.name.split(' — ')[0]}
+              </span>
+            </button>
+
+            <span className="inline-flex items-center gap-1.5 text-xs font-mono-tabular font-bold text-[#0D0D0F] bg-[#EFECE4]/95 border-2 border-[#0D0D0F] px-2.5 py-1 clip-manga-blade">
               <Coins className="w-3.5 h-3.5 text-[#B45309]" />
               <span>{inkCoins} Coins</span>
             </span>
@@ -431,139 +535,178 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </header>
       )}
 
-      {/* SECTION 1: BRAWLHALLA-INSPIRED CLEAN TITLE MENU */}
+      {/* SECTION 1: HOME MENU */}
       {section === 'HOME' && (
-        <main className="relative z-10 max-w-7xl w-full mx-auto px-6 sm:px-10 py-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          {/* Left Column: Commanding Title + Structured Angled Menu Stack */}
-          <div className="lg:col-span-5 flex flex-col items-start gap-7">
-            <div>
-              <div className="h-1.5 w-16 bg-[#C8232C] mb-3" aria-hidden="true" />
-              <h1 className="font-display font-extrabold italic text-6xl sm:text-7xl xl:text-8xl leading-[0.84] tracking-tight text-[#0D0D0F] drop-shadow-[4px_4px_0px_rgba(244,239,230,0.95)]">
-                INK DUEL
-              </h1>
-              <p className="mt-2.5 text-sm font-semibold text-[#0D0D0F]/80 max-w-xs">
-                Platform weapon fighting under the moonlit shrine.
-              </p>
-            </div>
-
-            <nav className="w-full max-w-[300px] flex flex-col items-stretch gap-2" aria-label="Main Menu">
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectMode('1p_ai');
-                  setActiveSelectSlot(1);
-                  setSection('SELECT');
-                }}
-                className="group flex items-center justify-between px-5 py-3 bg-[#C8232C] text-[#FAF7F0] font-display font-extrabold italic text-2xl tracking-wide clip-manga-menu-item shadow-[5px_5px_0px_#0D0D0F] hover:bg-[#0D0D0F] hover:translate-x-2 transition-all duration-150 cursor-pointer whitespace-nowrap"
-              >
-                <span>Play</span>
-                <ChevronRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectMode('2p_local');
-                  setActiveSelectSlot(1);
-                  setSection('SELECT');
-                }}
-                className="group flex items-center justify-between px-5 py-2.5 bg-[#0D0D0F]/92 text-[#FAF7F0] font-display font-bold italic text-xl tracking-wide clip-manga-menu-item shadow-[4px_4px_0px_rgba(200,35,44,0.85)] hover:bg-[#C8232C] hover:translate-x-2 transition-all duration-150 cursor-pointer whitespace-nowrap"
-              >
-                <span>Local 2P</span>
-                <Users className="w-4 h-4 opacity-80 group-hover:opacity-100" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectMode('cpu_vs_cpu');
-                  setActiveSelectSlot(1);
-                  setSection('SELECT');
-                }}
-                className="group flex items-center justify-between px-5 py-2.5 bg-[#EFECE4]/95 text-[#0D0D0F] border-2 border-[#0D0D0F] font-display font-bold italic text-xl tracking-wide clip-manga-menu-item hover:bg-[#0D0D0F] hover:text-[#FAF7F0] hover:translate-x-2 transition-all duration-150 cursor-pointer whitespace-nowrap"
-              >
-                <span>CPU vs CPU</span>
-                <Bot className="w-4 h-4 opacity-80 group-hover:opacity-100" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onStartPractice}
-                className="group flex items-center justify-between px-5 py-2.5 bg-[#EFECE4]/95 text-[#0D0D0F] border-2 border-[#0D0D0F] font-display font-bold italic text-xl tracking-wide clip-manga-menu-item hover:bg-[#0D0D0F] hover:text-[#FAF7F0] hover:translate-x-2 transition-all duration-150 cursor-pointer whitespace-nowrap"
-              >
-                <span>Practice</span>
-                <Target className="w-4 h-4 opacity-80 group-hover:opacity-100" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSection('SHOP')}
-                className="group flex items-center justify-between px-5 py-2.5 bg-[#EFECE4]/95 text-[#0D0D0F] border-2 border-[#0D0D0F] font-display font-bold italic text-xl tracking-wide clip-manga-menu-item hover:bg-[#0D0D0F] hover:text-[#FAF7F0] hover:translate-x-2 transition-all duration-150 cursor-pointer whitespace-nowrap"
-              >
-                <span>Armory</span>
-                <span className="font-mono-tabular text-xs font-bold opacity-80">{inkCoins} Coins</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSection('CONTROLS')}
-                className="group flex items-center justify-between px-5 py-2.5 bg-[#EFECE4]/95 text-[#0D0D0F] border-2 border-[#0D0D0F] font-display font-bold italic text-xl tracking-wide clip-manga-menu-item hover:bg-[#0D0D0F] hover:text-[#FAF7F0] hover:translate-x-2 transition-all duration-150 cursor-pointer whitespace-nowrap"
-              >
-                <span>Controls</span>
-                <Keyboard className="w-4 h-4 opacity-80 group-hover:opacity-100" />
-              </button>
-            </nav>
-          </div>
-
-          {/* Right Column: Open-Scene Fighter Showcase Grounded on Moonlit Courtyard */}
-          <div className="lg:col-span-7 flex flex-col items-center justify-end">
-            <div className="relative w-full max-w-xl h-[clamp(310px,58vh,510px)] flex items-end justify-center">
-              <div
-                className="pointer-events-none absolute inset-6 opacity-85"
-                style={{
-                  background:
-                    'radial-gradient(circle at 50% 52%, rgba(250,247,240,0.78) 0%, rgba(200,35,44,0.08) 46%, rgba(200,35,44,0) 72%)',
-                }}
-                aria-hidden="true"
+        <div className="relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-10 py-5 flex-1 flex flex-col justify-between">
+          {/* Compact Top Status & Profile Banner */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className={`inline-flex items-center gap-3 px-3.5 py-1.5 border-2 ${profileClass}`}>
+              <MangaPortrait
+                fighterId={p1Id}
+                accentColor={p1Cosmetics.profile === 'phantom_inksmith' ? '#F59E0B' : '#C8232C'}
+                className="w-8 h-8 shrink-0"
               />
-              <div className="relative z-10 w-full h-full">
-                <LiveFighterCanvas
-                  fighterId={p1Id}
-                  facing={-1}
-                  accentColor="#C8232C"
-                  previewStrikeKey={p1StrikeTick}
-                />
+              <div className="leading-tight">
+                <div className="flex items-center gap-2">
+                  <span className="font-display font-extrabold italic text-base tracking-wide">
+                    {p1Info.name}
+                  </span>
+                  {p1Cosmetics.profile === 'shogunate_seal' && (
+                    <span className="manga-hanko-stamp text-[10px] font-bold text-[#C8232C] px-1 leading-none">
+                      朱印
+                    </span>
+                  )}
+                  {p1Cosmetics.profile === 'phantom_inksmith' && (
+                    <span className="text-[10px] font-mono-tabular font-bold text-[#F59E0B]">
+                      MASTER
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] font-mono-tabular opacity-75">
+                  {unlockedFighters.length}/{FIGHTER_ROSTER.length} Fighters Unlocked
+                </div>
               </div>
             </div>
-            <div className="relative z-10 mt-1 flex items-baseline gap-3 text-[#EFECE4] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
-              <span className="font-display font-extrabold italic text-2xl tracking-wide">{p1Info.name}</span>
-              <span className="text-xs font-mono-tabular text-[#D6CFC2]">{p1Info.weapon}</span>
-            </div>
-          </div>
-        </main>
-      )}
 
-      {/* SECTION 2: FIGHTER SELECT & MATCH LOBBY */}
-      {section === 'SELECT' && (
-        <main className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-8 py-2 flex-1 flex flex-col justify-between gap-3">
-          {/* Mode & Rules Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0D0D0F]/70 pb-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setSection('HOME')}
-                className="flex items-center gap-1 px-3 py-1 font-display text-sm sm:text-base font-bold bg-[#EFECE4]/95 border-2 border-[#0D0D0F] clip-manga-blade hover:bg-[#0D0D0F] hover:text-[#EFECE4] cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => setSection('STAGES')}
+                className="inline-flex items-center gap-1.5 text-xs font-mono-tabular font-bold text-[#0D0D0F] bg-[#EFECE4]/92 border-2 border-[#0D0D0F] px-3 py-1.5 clip-manga-blade hover:bg-[#0D0D0F] hover:text-[#EFECE4] transition-colors cursor-pointer whitespace-nowrap"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back</span>
+                <MapPin className="w-3.5 h-3.5 text-[#C8232C]" />
+                <span>
+                  Stage {activeStage.number} · {activeStage.name.split(' — ')[0]}
+                </span>
               </button>
 
-              {[
-                { id: '1p_ai' as GameMode, label: '1P vs CPU' },
-                { id: '2p_local' as GameMode, label: '2P Local' },
-                { id: 'cpu_vs_cpu' as GameMode, label: 'CPU vs CPU' },
-                { id: 'training' as GameMode, label: 'Practice' },
-              ].map((m) => (
+              <button
+                type="button"
+                onClick={() => setSection('ARMORY')}
+                className="inline-flex items-center gap-1.5 text-xs font-mono-tabular font-bold text-[#0D0D0F] bg-[#EFECE4]/95 border-2 border-[#0D0D0F] px-3 py-1.5 clip-manga-blade hover:border-[#C8232C] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Coins className="w-3.5 h-3.5 text-[#B45309]" />
+                <span>{inkCoins} Coins</span>
+              </button>
+            </div>
+          </div>
+
+          <main className="my-auto py-4 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center animate-manga-enter">
+            {/* Left Column: Manga Ink Title + Clean 6-Item Vertical Navigation */}
+            <div className="lg:col-span-5 flex flex-col items-start gap-6">
+              <div>
+                <div className="flex items-center gap-2.5 mb-2">
+                  <div className="h-1.5 w-14 bg-[#C8232C]" aria-hidden="true" />
+                  <span className="manga-hanko-stamp text-[11px] font-bold text-[#C8232C] px-1.5 py-0.5 bg-[#FAF7F0]/90">
+                    墨闘
+                  </span>
+                </div>
+                <h1 className="font-display font-extrabold italic text-6xl sm:text-7xl xl:text-8xl leading-[0.84] tracking-tight text-[#0D0D0F] drop-shadow-[4px_4px_0px_rgba(244,239,230,0.96)]">
+                  INK DUEL
+                </h1>
+                <p className="mt-2.5 text-sm font-semibold text-[#0D0D0F]/85 bg-[#EFECE4]/70 inline-block px-2 py-0.5">
+                  Hand-inked manga platform weapon fighting.
+                </p>
+              </div>
+
+              <nav className="w-full max-w-[310px] flex flex-col items-stretch gap-2" aria-label="Main Menu">
+                {homeActions.map((item, idx) => {
+                  const isPrimary = idx === 0;
+                  const isFocused = homeFocusIdx === idx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onMouseEnter={() => setHomeFocusIdx(idx)}
+                      onFocus={() => setHomeFocusIdx(idx)}
+                      onClick={item.action}
+                      className={`group flex items-center justify-between px-5 py-2.5 clip-manga-menu-item transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                        isPrimary
+                          ? 'py-3 bg-[#C8232C] text-[#FAF7F0] shadow-[5px_5px_0px_#0D0D0F] hover:bg-[#0D0D0F] hover:translate-x-2'
+                          : isFocused
+                            ? 'bg-[#0D0D0F] text-[#FAF7F0] border-2 border-[#0D0D0F] shadow-[4px_4px_0px_#C8232C] translate-x-1.5'
+                            : 'bg-[#EFECE4]/94 text-[#0D0D0F] border-2 border-[#0D0D0F] hover:bg-[#0D0D0F] hover:text-[#FAF7F0] hover:translate-x-1.5'
+                      }`}
+                    >
+                      <span className="font-display font-extrabold italic text-xl sm:text-2xl tracking-wide">
+                        {item.label}
+                      </span>
+                      <span className="flex items-center gap-1.5 font-mono-tabular text-[11px] font-semibold opacity-80">
+                        <span>{item.sub}</span>
+                        <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            {/* Right Column: Live Equipped Fighter on Stage Horizon */}
+            <div className="lg:col-span-7 flex flex-col items-center justify-end">
+              <div className="relative w-full max-w-xl h-[clamp(300px,56vh,490px)] flex items-end justify-center">
+                <div
+                  className="pointer-events-none absolute inset-6 opacity-85"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 52%, rgba(250,247,240,0.72) 0%, rgba(200,35,44,0.06) 46%, rgba(200,35,44,0) 72%)',
+                  }}
+                  aria-hidden="true"
+                />
+                <div className="relative z-10 w-full h-full">
+                  <LiveFighterCanvas
+                    fighterId={p1Id}
+                    facing={-1}
+                    accentColor="#C8232C"
+                    cosmetics={p1Cosmetics}
+                    previewStrikeKey={p1StrikeTick}
+                    previewEmoteKey={p1EmoteTick}
+                  />
+                </div>
+              </div>
+
+              <div className="relative z-10 mt-1 flex flex-wrap items-center justify-center gap-3 text-[#EFECE4] drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
+                <span className="font-display font-extrabold italic text-2xl tracking-wide">{p1Info.name}</span>
+                <span className="text-xs font-mono-tabular text-[#D6CFC2]">{p1Info.katakana}</span>
+                <span className="text-xs font-mono-tabular text-[#D6CFC2]">· {p1Info.weapon}</span>
+                {p1Cosmetics.emote !== 'none' && (
+                  <button
+                    type="button"
+                    onClick={() => setP1EmoteTick((t) => t + 1)}
+                    className="ml-1 px-2.5 py-0.5 bg-[#C8232C] text-[#FAF7F0] text-[11px] font-mono-tabular font-bold clip-manga-blade hover:bg-[#0D0D0F] cursor-pointer whitespace-nowrap"
+                  >
+                    Emote
+                  </button>
+                )}
+              </div>
+            </div>
+          </main>
+
+          <footer className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular font-semibold text-[#EFECE4]/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+            <span>Click fighter to strike · Arrows/Enter to navigate</span>
+            {gamepadNames.length > 0 && (
+              <span className="flex items-center gap-1.5">
+                <Gamepad2 className="w-3.5 h-3.5 text-[#60A5FA]" />
+                <span>{gamepadNames.length} Controller Connected</span>
+              </span>
+            )}
+          </footer>
+        </div>
+      )}
+
+      {/* SECTION 2: PLAY LOBBY (MATCH SETUP & 8-FIGHTER SELECT) */}
+      {section === 'SELECT' && (
+        <main className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-8 py-2 flex-1 flex flex-col justify-between gap-3 animate-manga-enter">
+          {/* Mode, Rules & Active Stage Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0D0D0F]/75 pb-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: '1p_ai', label: '1P vs CPU' },
+                  { id: '2p_local', label: '2P Local' },
+                  { id: 'cpu_vs_cpu', label: 'CPU vs CPU' },
+                  { id: 'training', label: 'Practice' },
+                ] as { id: GameMode; label: string }[]
+              ).map((m) => (
                 <button
                   key={m.id}
                   type="button"
@@ -571,7 +714,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   className={`px-3.5 py-1 font-display text-base sm:text-lg font-bold tracking-wide clip-manga-blade transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     mode === m.id
                       ? 'bg-[#0D0D0F] text-[#EFECE4]'
-                      : 'bg-[#EFECE4]/85 text-[#0D0D0F] border border-[#0D0D0F]/40 hover:bg-[#0D0D0F]/15'
+                      : 'bg-[#EFECE4]/88 text-[#0D0D0F] border border-[#0D0D0F]/40 hover:bg-[#0D0D0F]/15'
                   }`}
                 >
                   {m.label}
@@ -582,7 +725,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               {mode !== 'training' && (
                 <>
-                  <div className="flex items-center gap-1 bg-[#EFECE4]/90 border border-[#0D0D0F]/35 px-2 py-0.5">
+                  <div className="flex items-center gap-1 bg-[#EFECE4]/92 border border-[#0D0D0F]/35 px-2 py-0.5">
                     <span className="text-[11px] font-mono-tabular font-semibold text-[#0D0D0F]/75">Stocks</span>
                     {([2, 3, 5] as const).map((s) => (
                       <button
@@ -600,7 +743,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-1 bg-[#EFECE4]/90 border border-[#0D0D0F]/35 px-2 py-0.5">
+                  <div className="flex items-center gap-1 bg-[#EFECE4]/92 border border-[#0D0D0F]/35 px-2 py-0.5">
                     <span className="text-[11px] font-mono-tabular font-semibold text-[#0D0D0F]/75">Time</span>
                     {([120, 180, 300] as const).map((sec) => (
                       <button
@@ -630,7 +773,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       className={`px-2.5 py-1 font-display text-sm font-bold capitalize clip-manga-blade transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         difficulty === d
                           ? 'bg-[#C8232C] text-[#EFECE4]'
-                          : 'bg-[#EFECE4]/85 text-[#0D0D0F] border border-[#0D0D0F]/35 hover:bg-[#0D0D0F] hover:text-[#EFECE4]'
+                          : 'bg-[#EFECE4]/88 text-[#0D0D0F] border border-[#0D0D0F]/35 hover:bg-[#0D0D0F] hover:text-[#EFECE4]'
                       }`}
                     >
                       {d}
@@ -638,14 +781,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   ))}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => setSection('STAGES')}
+                className="flex items-center gap-1.5 px-3 py-1 bg-[#FAF7F0] border-2 border-[#0D0D0F] text-xs font-mono-tabular font-bold clip-manga-blade hover:bg-[#0D0D0F] hover:text-[#FAF7F0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <MapPin className="w-3.5 h-3.5 text-[#C8232C]" />
+                <span>
+                  Stage {activeStage.number}: {activeStage.name.split(' — ')[0]}
+                </span>
+              </button>
             </div>
           </div>
 
-          {/* Fighter Roster Bar */}
-          <section className="bg-[#EFECE4]/88 border-2 border-[#0D0D0F] p-2.5">
+          {/* 8-Fighter Roster Grid */}
+          <section className="bg-[#EFECE4]/90 border-2 border-[#0D0D0F] p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span className="text-xs font-semibold text-[#0D0D0F]/80">
-                Choose Fighters — Click Slot or Portrait
+                Select Fighter Slot — 8 Ink Warriors
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -657,7 +811,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       : 'bg-[#0D0D0F]/10 text-[#0D0D0F] hover:bg-[#0D0D0F] hover:text-[#EFECE4]'
                   }`}
                 >
-                  {mode === 'cpu_vs_cpu' ? 'CPU 1' : 'P1'} · {p1Info.name}
+                  {p1SlotLabel} · {p1Info.name}
                 </button>
                 <button
                   type="button"
@@ -668,8 +822,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       : 'bg-[#0D0D0F]/10 text-[#0D0D0F] hover:bg-[#0D0D0F] hover:text-[#EFECE4]'
                   }`}
                 >
-                  {mode === '1p_ai' ? 'CPU' : mode === 'cpu_vs_cpu' ? 'CPU 2' : mode === 'training' ? 'Dummy' : 'P2'} ·{' '}
-                  {p2Info.name}
+                  {p2SlotLabel} · {p2Info.name}
                 </button>
               </div>
             </div>
@@ -678,7 +831,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               {FIGHTER_ROSTER.map((f) => {
                 const isP1Selected = p1Id === f.id;
                 const isP2Selected = p2Id === f.id;
-                const isCpuSlot = (activeSelectSlot === 1 && mode === 'cpu_vs_cpu') || (activeSelectSlot === 2 && mode !== '2p_local');
+                const isCpuSlot =
+                  (activeSelectSlot === 1 && mode === 'cpu_vs_cpu') ||
+                  (activeSelectSlot === 2 && mode !== '2p_local');
                 const unlockedForActive = unlockedFighters.includes(f.id) || isCpuSlot;
 
                 return (
@@ -695,7 +850,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             ? 'bg-[#0D0D0F] text-[#EFECE4] border-[#1E40AF]'
                             : unlockedForActive
                               ? 'bg-[#FAF7F0] text-[#0D0D0F] border-[#0D0D0F]/55 hover:border-[#0D0D0F]'
-                              : 'bg-[#D6CFC2] text-[#0D0D0F]/65 border-[#0D0D0F]/35 hover:border-[#0D0D0F]'
+                              : 'bg-[#D6CFC2] text-[#0D0D0F]/70 border-[#0D0D0F]/35 hover:border-[#0D0D0F]'
                     }`}
                   >
                     <MangaPortrait
@@ -725,7 +880,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                     ? 'CPU'
                                     : 'P2'
                                 : f.weapon
-                          : `${f.price} Coins`}
+                          : `Unlock · ${f.price} Coins`}
                       </div>
                     </div>
                   </button>
@@ -734,7 +889,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
           </section>
 
-          {/* Clean Duel Matchup Preview */}
+          {/* Duel Matchup Preview */}
           <div className="grid grid-cols-1 lg:grid-cols-11 gap-2 items-center flex-1">
             <section
               onClick={() => setActiveSelectSlot(1)}
@@ -750,11 +905,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <span className="text-xs font-medium text-[#0D0D0F]/80 shrink-0">{p1Info.weapon}</span>
               </div>
 
-              <div className="relative w-full h-[clamp(180px,29vh,300px)] flex items-center justify-center">
+              <div className="relative w-full h-[clamp(170px,28vh,290px)] flex items-center justify-center">
                 <LiveFighterCanvas
                   fighterId={p1Id}
                   facing={1}
                   accentColor="#C8232C"
+                  cosmetics={p1Cosmetics}
                   previewStrikeKey={p1StrikeTick}
                 />
               </div>
@@ -780,7 +936,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <span className="text-xs font-medium text-[#0D0D0F]/80 shrink-0">{p2Info.weapon}</span>
               </div>
 
-              <div className="relative w-full h-[clamp(180px,29vh,300px)] flex items-center justify-center">
+              <div className="relative w-full h-[clamp(170px,28vh,290px)] flex items-center justify-center">
                 <LiveFighterCanvas
                   fighterId={p2Id}
                   facing={-1}
@@ -791,242 +947,945 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </section>
           </div>
 
-          <div className="flex items-center justify-center pb-3">
+          <div className="flex flex-wrap items-center justify-center gap-3 pb-3">
             <button
               type="button"
               onClick={() => onStartDuel()}
               className="flex items-center gap-3 px-12 py-2.5 bg-[#C8232C] text-[#EFECE4] font-display font-extrabold italic text-2xl sm:text-3xl tracking-wider clip-manga-blade shadow-[5px_5px_0px_#0D0D0F] hover:bg-[#0D0D0F] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Swords className="w-6 h-6" />
-              <span>{mode === 'cpu_vs_cpu' ? 'Start CPU Match' : mode === 'training' ? 'Enter Practice' : 'Start Duel'}</span>
+              <span>
+                {mode === 'cpu_vs_cpu'
+                  ? 'Start CPU Match'
+                  : mode === 'training'
+                    ? 'Enter Practice'
+                    : 'Start Duel'}
+              </span>
             </button>
           </div>
         </main>
       )}
 
-      {/* SECTION 3: ARMORY */}
-      {section === 'SHOP' && (
-        <main className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-8 py-3 flex-1 flex flex-col justify-center gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#0D0D0F] pb-3">
+      {/* SECTION 3: FIGHTERS CODEX & WEAPON SHOWCASE */}
+      {section === 'FIGHTERS' && (
+        <main className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-8 py-3 flex-1 flex flex-col gap-4 animate-manga-enter">
+          <div className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-[#0D0D0F] pb-2.5">
             <div>
               <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl leading-none">
-                Armory
+                Fighters Showcase
               </h2>
-              <p className="text-xs font-medium text-[#0D0D0F]/75 mt-1">
-                Spend Ink Coins earned in battle to unlock new blades.
+              <p className="text-xs font-medium text-[#0D0D0F]/80 mt-1">
+                Inspect all 8 hand-inked fighters, their signature weapons, Super Arts, and stats.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSection('SELECT')}
+                className="flex items-center gap-1.5 px-4 py-1.5 bg-[#C8232C] text-[#EFECE4] font-display font-bold text-base clip-manga-blade hover:bg-[#0D0D0F] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Swords className="w-4 h-4" />
+                <span>Play Lobby</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 8-Fighter Horizontal Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+            {FIGHTER_ROSTER.map((f) => {
+              const selected = codexFighterId === f.id;
+              const unlocked = unlockedFighters.includes(f.id);
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setCodexFighterId(f.id);
+                    setCodexStrikeTick((t) => t + 1);
+                  }}
+                  className={`flex items-center gap-2 p-2 border-2 text-left transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-[#0D0D0F] text-[#EFECE4] border-[#C8232C] shadow-[3px_3px_0px_#C8232C]'
+                      : 'bg-[#EFECE4]/92 text-[#0D0D0F] border-[#0D0D0F]/60 hover:border-[#0D0D0F]'
+                  }`}
+                >
+                  <MangaPortrait fighterId={f.id} className="w-9 h-9 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-display font-extrabold italic text-sm leading-none truncate">
+                      {f.name}
+                    </div>
+                    <div className="text-[10px] font-mono-tabular opacity-75 mt-0.5 flex items-center gap-1">
+                      {!unlocked && <Lock className="w-2.5 h-2.5 shrink-0" />}
+                      <span className="truncate">{unlocked ? 'Owned' : `${f.price}c`}</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Codex Inspection Stage */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch flex-1">
+            <section className="lg:col-span-6 bg-[#EFECE4]/90 border-2 border-[#0D0D0F] p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono-tabular font-bold text-[#C8232C]">
+                  {codexInfo.isAddition ? 'SKETCHBOOK EDITION' : 'CORE ROSTER'} · {codexInfo.katakana}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCodexPoseMode('idle')}
+                    className={`px-2.5 py-0.5 text-xs font-mono-tabular font-bold border cursor-pointer ${
+                      codexPoseMode === 'idle'
+                        ? 'bg-[#0D0D0F] text-[#EFECE4] border-[#0D0D0F]'
+                        : 'bg-[#FAF7F0] text-[#0D0D0F] border-[#0D0D0F]/35'
+                    }`}
+                  >
+                    Idle
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCodexStrikeTick((t) => t + 1)}
+                    className="px-2.5 py-0.5 text-xs font-mono-tabular font-bold border border-[#0D0D0F]/35 bg-[#FAF7F0] text-[#0D0D0F] hover:bg-[#C8232C] hover:text-[#FAF7F0] cursor-pointer"
+                  >
+                    Strike
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCodexPoseMode('victory')}
+                    className={`px-2.5 py-0.5 text-xs font-mono-tabular font-bold border cursor-pointer ${
+                      codexPoseMode === 'victory'
+                        ? 'bg-[#C8232C] text-[#FAF7F0] border-[#C8232C]'
+                        : 'bg-[#FAF7F0] text-[#0D0D0F] border-[#0D0D0F]/35'
+                    }`}
+                  >
+                    Victory
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative w-full h-[clamp(240px,38vh,360px)] my-2">
+                <LiveFighterCanvas
+                  fighterId={codexFighterId}
+                  facing={1}
+                  accentColor="#C8232C"
+                  cosmetics={unlockedFighters.includes(codexFighterId) ? p1Cosmetics : DEFAULT_COSMETIC_LOADOUT}
+                  previewStrikeKey={codexStrikeTick}
+                  victoryPose={codexPoseMode === 'victory' ? p1Cosmetics.victoryPose : undefined}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-[#0D0D0F]/20 pt-2.5">
+                <span className="text-xs font-semibold text-[#0D0D0F]">{codexInfo.weapon}</span>
+                <WeaponSilhouetteSvg weaponType={codexInfo.weaponType} className="w-24 h-6 shrink-0" />
+              </div>
+            </section>
+
+            <section className="lg:col-span-6 bg-[#FAF7F0]/95 border-2 border-[#0D0D0F] p-5 flex flex-col justify-between gap-4 shadow-[6px_6px_0px_#0D0D0F]">
+              <div>
+                <div className="flex items-start justify-between gap-3 border-b-2 border-[#0D0D0F] pb-3">
+                  <div>
+                    <div className="text-xs font-mono-tabular font-bold text-[#C8232C]">
+                      {codexInfo.title}
+                    </div>
+                    <h3 className="font-display font-extrabold italic text-4xl sm:text-5xl leading-none mt-0.5">
+                      {codexInfo.name}
+                    </h3>
+                  </div>
+                  <MangaPortrait fighterId={codexFighterId} className="w-16 h-16 shrink-0" />
+                </div>
+
+                <p className="mt-3 text-sm font-medium text-[#0D0D0F]/85 leading-relaxed">
+                  {codexInfo.style}
+                </p>
+
+                <div className="mt-3 bg-[#0D0D0F] text-[#EFECE4] px-3.5 py-2.5 border-l-4 border-[#C8232C] flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono-tabular text-[#D6CFC2]">SUPER ART</span>
+                  <span className="font-display font-extrabold italic text-xl text-[#FBBF24]">
+                    {codexInfo.superName}
+                  </span>
+                </div>
+
+                {/* Stat Bars */}
+                <div className="mt-4 space-y-2.5">
+                  {(
+                    [
+                      { key: 'strength', label: 'STRENGTH', val: codexInfo.stats.strength },
+                      { key: 'dexterity', label: 'DEXTERITY', val: codexInfo.stats.dexterity },
+                      { key: 'defense', label: 'DEFENSE', val: codexInfo.stats.defense },
+                      { key: 'speed', label: 'SPEED', val: codexInfo.stats.speed },
+                    ] as const
+                  ).map((st) => (
+                    <div key={st.key} className="flex items-center gap-3">
+                      <span className="w-24 text-xs font-mono-tabular font-bold text-[#0D0D0F]/75">
+                        {st.label}
+                      </span>
+                      <div className="flex-1 h-2.5 bg-[#D6CFC2] border border-[#0D0D0F]/30 overflow-hidden">
+                        <div
+                          className="h-full bg-[#0D0D0F]"
+                          style={{ width: `${st.val * 10}%` }}
+                        />
+                      </div>
+                      <span className="w-8 text-right font-mono-tabular text-xs font-extrabold">
+                        {st.val}/10
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t-2 border-[#0D0D0F]/20 flex flex-wrap gap-2.5">
+                {unlockedFighters.includes(codexFighterId) ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectP1(codexFighterId);
+                        setSection('SELECT');
+                      }}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-4 bg-[#C8232C] text-[#FAF7F0] font-display font-extrabold italic text-xl clip-manga-blade hover:bg-[#0D0D0F] cursor-pointer whitespace-nowrap"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>{p1Id === codexFighterId ? 'Equipped P1 · Play' : 'Equip as P1'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectP2(codexFighterId);
+                        setSection('SELECT');
+                      }}
+                      className="flex items-center justify-center gap-1.5 py-2.5 px-4 bg-[#0D0D0F] text-[#FAF7F0] font-display font-bold text-lg clip-manga-blade hover:bg-[#1E40AF] cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Set as Rival</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setArmoryTab('fighters');
+                      setSection('ARMORY');
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-[#C8232C] text-[#FAF7F0] font-display font-extrabold italic text-xl clip-manga-blade hover:bg-[#0D0D0F] cursor-pointer whitespace-nowrap"
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>Unlock in Armory · {codexInfo.price} Coins</span>
+                  </button>
+                )}
+              </div>
+            </section>
+          </div>
+        </main>
+      )}
+
+      {/* SECTION 4: ARMORY STORE & LOADOUTS */}
+      {section === 'ARMORY' && (
+        <main className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-8 py-3 flex-1 flex flex-col gap-3.5 animate-manga-enter">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-[#0D0D0F] pb-2.5">
+            <div>
+              <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl leading-none">
+                Armory & Ink Forge
+              </h2>
+              <p className="text-xs font-medium text-[#0D0D0F]/80 mt-1">
+                Unlock new fighters, weapon skins, victory poses, KO effects, slash trails, emotes, and profile seals with earned Ink Coins.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setSection('SELECT')}
-                className="flex items-center gap-1.5 px-4 py-1.5 bg-[#C8232C] text-[#EFECE4] font-display font-bold text-base sm:text-lg clip-manga-blade hover:bg-[#0D0D0F] cursor-pointer whitespace-nowrap shrink-0"
+                className="flex items-center gap-1.5 px-4 py-1.5 bg-[#C8232C] text-[#EFECE4] font-display font-bold text-base clip-manga-blade hover:bg-[#0D0D0F] cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Swords className="w-4 h-4" />
-                <span>Fighter Select</span>
+                <span>Play Lobby</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Featured Banner */}
+          <div className="bg-[#0D0D0F] text-[#EFECE4] border-2 border-[#0D0D0F] p-3 flex flex-wrap items-center justify-between gap-3 shadow-[4px_4px_0px_#C8232C]">
+            <div className="flex items-center gap-2.5">
+              <Sparkles className="w-4 h-4 text-[#F59E0B] shrink-0" />
+              <span className="font-display font-extrabold italic text-lg tracking-wide">
+                FEATURED INK COLLECTION
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {featuredCosmetics.map((item) => {
+                const owned = ownedCosmetics.includes(item.id);
+                const equipped = isCosmeticEquipped(p1Cosmetics, item);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setArmoryTab(item.category);
+                      setPreviewCosmetic(item);
+                      setArmoryStrikeTick((t) => t + 1);
+                    }}
+                    className="flex items-center gap-2 px-3 py-1 bg-[#FAF7F0]/10 border border-[#FAF7F0]/25 hover:border-[#F59E0B] text-xs font-mono-tabular cursor-pointer whitespace-nowrap"
+                  >
+                    <span
+                      className="w-2.5 h-2.5 inline-block border border-[#FAF7F0]/60"
+                      style={{ backgroundColor: item.previewAccent }}
+                    />
+                    <span className="font-bold text-[#FAF7F0]">{item.name}</span>
+                    <span className="text-[#FBBF24]">
+                      {equipped ? 'Equipped' : owned ? 'Owned' : `${item.price}c`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Armory Category Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Armory Categories">
+            {ARMORY_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={armoryTab === tab.id}
+                onClick={() => {
+                  setArmoryTab(tab.id);
+                  setPreviewCosmetic(null);
+                }}
+                className={`px-3 py-1.5 font-display font-bold text-sm sm:text-base clip-manga-blade transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  armoryTab === tab.id
+                    ? 'bg-[#C8232C] text-[#FAF7F0]'
+                    : 'bg-[#EFECE4]/92 text-[#0D0D0F] border border-[#0D0D0F]/45 hover:bg-[#0D0D0F] hover:text-[#FAF7F0]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Tab 1: 8-Fighter Store */}
+          {armoryTab === 'fighters' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pb-4">
+              {FIGHTER_ROSTER.map((fighter) => {
+                const unlocked = unlockedFighters.includes(fighter.id);
+                const canAfford = inkCoins >= fighter.price;
+
+                return (
+                  <article
+                    key={fighter.id}
+                    className="flex flex-col justify-between bg-[#EFECE4]/94 border-2 border-[#0D0D0F] p-3"
+                  >
+                    <div>
+                      <div className="flex items-baseline justify-between border-b border-[#0D0D0F]/30 pb-1.5">
+                        <div>
+                          <h3 className="font-display font-extrabold italic text-2xl leading-none">
+                            {fighter.name}
+                          </h3>
+                          <span className="text-[10px] font-mono-tabular text-[#0D0D0F]/65">
+                            {fighter.katakana}
+                          </span>
+                        </div>
+                        <span className="font-mono-tabular text-xs font-bold text-[#0D0D0F]/80">
+                          {unlocked ? 'Owned' : `${fighter.price} Coins`}
+                        </span>
+                      </div>
+
+                      <div className="h-[clamp(145px,22vh,200px)] w-full my-1">
+                        <LiveFighterCanvas
+                          fighterId={fighter.id}
+                          facing={1}
+                          accentColor="#C8232C"
+                          cosmetics={unlocked ? p1Cosmetics : DEFAULT_COSMETIC_LOADOUT}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-xs font-semibold text-[#0D0D0F] truncate">{fighter.weapon}</span>
+                        <WeaponSilhouetteSvg weaponType={fighter.weaponType} />
+                      </div>
+
+                      <p className="text-[11px] leading-snug text-[#0D0D0F]/75 mb-2 min-h-[30px]">
+                        {fighter.style}
+                      </p>
+
+                      <div className="grid grid-cols-4 gap-1 text-center font-mono-tabular text-[11px] border-t border-[#0D0D0F]/15 pt-2">
+                        <div>
+                          <div className="text-[#0D0D0F]/60">STR</div>
+                          <div className="font-bold">{fighter.stats.strength}</div>
+                        </div>
+                        <div>
+                          <div className="text-[#0D0D0F]/60">DEX</div>
+                          <div className="font-bold">{fighter.stats.dexterity}</div>
+                        </div>
+                        <div>
+                          <div className="text-[#0D0D0F]/60">DEF</div>
+                          <div className="font-bold">{fighter.stats.defense}</div>
+                        </div>
+                        <div>
+                          <div className="text-[#0D0D0F]/60">SPD</div>
+                          <div className="font-bold">{fighter.stats.speed}</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 pt-2 border-t border-[#0D0D0F]/20">
+                      {unlocked ? (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectP1(fighter.id);
+                              setSection('SELECT');
+                            }}
+                            className={`flex-1 flex items-center justify-center gap-1 py-1.5 font-display text-base font-bold clip-manga-blade cursor-pointer whitespace-nowrap ${
+                              p1Id === fighter.id
+                                ? 'bg-[#C8232C] text-[#EFECE4]'
+                                : 'bg-[#0D0D0F] text-[#EFECE4] hover:bg-[#C8232C]'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{p1Id === fighter.id ? 'P1 Ready' : 'Equip P1'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectP2(fighter.id);
+                              setSection('SELECT');
+                            }}
+                            className={`flex-1 flex items-center justify-center gap-1 py-1.5 font-display text-base font-bold clip-manga-blade cursor-pointer whitespace-nowrap ${
+                              p2Id === fighter.id
+                                ? 'bg-[#1E40AF] text-[#EFECE4]'
+                                : 'bg-[#0D0D0F] text-[#EFECE4] hover:bg-[#1E40AF]'
+                            }`}
+                          >
+                            <span>{p2Id === fighter.id ? 'P2 Ready' : 'Equip P2'}</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() =>
+                            setPendingPurchase({
+                              kind: 'fighter',
+                              id: fighter.id,
+                              name: fighter.name,
+                              price: fighter.price,
+                              subtitle: `${fighter.weapon} · ${fighter.title}`,
+                            })
+                          }
+                          className={`w-full flex items-center justify-center gap-2 py-2 font-display text-lg font-bold clip-manga-blade transition-colors whitespace-nowrap ${
+                            canAfford
+                              ? 'bg-[#C8232C] text-[#EFECE4] hover:bg-[#0D0D0F] cursor-pointer'
+                              : 'bg-[#C5BDB0] text-[#0D0D0F]/55 cursor-not-allowed'
+                          }`}
+                        >
+                          <ShoppingBag className="w-4 h-4" />
+                          <span>{canAfford ? `Unlock · ${fighter.price} Coins` : `Need ${fighter.price} Coins`}</span>
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            /* Tabs 2-8: Functional Cosmetic Categories with Live Preview Stage */
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pb-4 flex-1">
+              <div className="lg:col-span-5 bg-[#EFECE4]/94 border-2 border-[#0D0D0F] p-4 flex flex-col justify-between">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-mono-tabular font-bold text-[#C8232C]">
+                      LIVE EQUIPPED PREVIEW
+                    </div>
+                    <div className="font-display font-extrabold italic text-2xl leading-none">
+                      {previewCosmetic ? previewCosmetic.name : p1Info.name}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setArmoryStrikeTick((t) => t + 1)}
+                      className="px-2.5 py-1 bg-[#0D0D0F] text-[#FAF7F0] text-xs font-mono-tabular font-bold cursor-pointer hover:bg-[#C8232C]"
+                    >
+                      Test Strike
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setArmoryEmoteTick((t) => t + 1)}
+                      className="px-2.5 py-1 bg-[#FAF7F0] border border-[#0D0D0F] text-[#0D0D0F] text-xs font-mono-tabular font-bold cursor-pointer hover:bg-[#0D0D0F] hover:text-[#FAF7F0]"
+                    >
+                      Emote
+                    </button>
+                  </div>
+                </div>
+
+                <div className="h-[clamp(220px,34vh,320px)] w-full my-2">
+                  <LiveFighterCanvas
+                    fighterId={p1Id}
+                    facing={1}
+                    accentColor={previewCosmetic?.previewAccent ?? '#C8232C'}
+                    cosmetics={armoryPreviewLoadout}
+                    victoryPose={armoryVictoryPose}
+                    previewStrikeKey={armoryStrikeTick}
+                    previewEmoteKey={armoryEmoteTick}
+                  />
+                </div>
+
+                <div className="text-xs font-mono-tabular text-[#0D0D0F]/75 border-t border-[#0D0D0F]/20 pt-2">
+                  {previewCosmetic
+                    ? previewCosmetic.description
+                    : 'Select or hover an Armory item to preview it live on your fighter.'}
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 content-start">
+                {armoryCosmeticList.map((item) => {
+                  const owned = ownedCosmetics.includes(item.id);
+                  const equipped = isCosmeticEquipped(p1Cosmetics, item);
+                  const canAfford = inkCoins >= item.price;
+
+                  return (
+                    <article
+                      key={item.id}
+                      onMouseEnter={() => {
+                        setPreviewCosmetic(item);
+                        if (item.category === 'emote') setArmoryEmoteTick((t) => t + 1);
+                      }}
+                      className={`flex flex-col justify-between p-3.5 border-2 transition-colors ${
+                        equipped
+                          ? 'bg-[#0D0D0F] text-[#EFECE4] border-[#C8232C] shadow-[4px_4px_0px_#C8232C]'
+                          : 'bg-[#FAF7F0]/95 text-[#0D0D0F] border-[#0D0D0F] hover:border-[#C8232C]'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-mono-tabular opacity-70">{item.jpLabel}</div>
+                            <h3 className="font-display font-extrabold italic text-xl leading-tight">
+                              {item.name}
+                            </h3>
+                          </div>
+                          <div
+                            className="w-7 h-7 border-2 border-current shrink-0 flex items-center justify-center"
+                            style={{ backgroundColor: item.previewSwatch }}
+                            aria-hidden="true"
+                          >
+                            <span
+                              className="w-3 h-3 block"
+                              style={{ backgroundColor: item.previewAccent }}
+                            />
+                          </div>
+                        </div>
+
+                        <p className="mt-2 text-xs leading-snug opacity-80 min-h-[42px]">
+                          {item.description}
+                        </p>
+                      </div>
+
+                      <div className="mt-3 pt-2.5 border-t border-current/15 flex items-center justify-between gap-2">
+                        <span className="font-mono-tabular text-xs font-bold">
+                          {equipped ? 'Equipped' : owned ? 'Owned' : `${item.price} Coins`}
+                        </span>
+
+                        {equipped ? (
+                          <span className="inline-flex items-center gap-1 px-3 py-1 bg-[#C8232C] text-[#FAF7F0] text-xs font-display font-bold clip-manga-blade">
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Active</span>
+                          </span>
+                        ) : owned ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPreviewCosmetic(item);
+                              onEquipCosmetic(item);
+                              setArmoryStrikeTick((t) => t + 1);
+                            }}
+                            className="px-3.5 py-1 bg-[#0D0D0F] text-[#FAF7F0] font-display font-bold text-sm clip-manga-blade hover:bg-[#C8232C] cursor-pointer whitespace-nowrap"
+                          >
+                            Equip
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => {
+                              setPreviewCosmetic(item);
+                              setPendingPurchase({ kind: 'cosmetic', item });
+                            }}
+                            className={`px-3.5 py-1 font-display font-bold text-sm clip-manga-blade whitespace-nowrap ${
+                              canAfford
+                                ? 'bg-[#C8232C] text-[#FAF7F0] hover:bg-[#0D0D0F] cursor-pointer'
+                                : 'bg-[#C5BDB0] text-[#0D0D0F]/55 cursor-not-allowed'
+                            }`}
+                          >
+                            {canAfford ? 'Unlock' : 'Locked'}
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </main>
+      )}
+
+      {/* SECTION 5: 15 MANGA BATTLE STAGES */}
+      {section === 'STAGES' && (
+        <main className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-8 py-3 flex-1 flex flex-col gap-4 animate-manga-enter">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-[#0D0D0F] pb-2.5">
+            <div>
+              <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl leading-none">
+                Manga Battle Stages
+              </h2>
+              <p className="text-xs font-medium text-[#0D0D0F]/80 mt-1">
+                {STAGE_CATALOG.filter((s) => s.assetStatus === 'ready').length === STAGE_CATALOG.length
+                  ? `All ${STAGE_CATALOG.length} hand-inked manga stages are illustrated and playable. Choose any arena and weather atmosphere.`
+                  : `${STAGE_CATALOG.filter((s) => s.assetStatus === 'ready').length} of ${STAGE_CATALOG.length} stages are illustrated and playable now.`}
+              </p>
+            </div>
+            <div className="text-xs font-mono-tabular font-bold bg-[#EFECE4]/95 border border-[#0D0D0F] px-3 py-1">
+              Active Arena: {activeStage.number} · {activeStage.name}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pb-4 flex-1">
+            {/* Stage Grid (01-15) */}
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2.5 content-start">
+              {STAGE_CATALOG.map((stage) => {
+                const isSelected = selectedStageId === stage.id;
+                const isInspected = inspectedStageId === stage.id;
+                const isReady = stage.assetStatus === 'ready';
+
+                return (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    onClick={() => {
+                      setInspectedStageId(stage.id);
+                      if (isReady) {
+                        onSelectStage(stage.id);
+                      }
+                    }}
+                    className={`flex flex-col justify-between p-2.5 border-2 text-left transition-colors cursor-pointer ${
+                      isInspected
+                        ? 'bg-[#0D0D0F] text-[#EFECE4] border-[#C8232C] shadow-[4px_4px_0px_#C8232C]'
+                        : isReady
+                          ? 'bg-[#EFECE4]/94 text-[#0D0D0F] border-[#0D0D0F] hover:border-[#C8232C]'
+                          : 'bg-[#D6CFC2]/88 text-[#0D0D0F]/75 border-[#0D0D0F]/35 hover:border-[#0D0D0F]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-mono-tabular font-bold">
+                        <span className={isInspected ? 'text-[#FCA5A5]' : 'text-[#C8232C]'}>
+                          STAGE {stage.number}
+                        </span>
+                        <span>
+                          {isSelected ? 'ACTIVE' : isReady ? 'READY' : 'PENDING ART'}
+                        </span>
+                      </div>
+                      <div className="font-display font-extrabold italic text-lg leading-tight mt-0.5 truncate">
+                        {stage.name}
+                      </div>
+                      <div className="text-[11px] font-mono-tabular opacity-75 truncate">
+                        {stage.jpName} · {WEATHER_LABELS[stage.weather]}
+                      </div>
+                    </div>
+
+                    {isReady && stage.backdropUrl ? (
+                      <div className="mt-2 h-14 w-full overflow-hidden border border-current/25 bg-[#F4EFE6]">
+                        <img
+                          src={stage.backdropUrl}
+                          alt={stage.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div className="mt-2 h-14 w-full border border-dashed border-current/30 flex items-center justify-center text-[10px] font-mono-tabular opacity-75">
+                        Batch 3 Manga Art Pending
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Stage Detail & Preview Panel */}
+            <section className="lg:col-span-5 bg-[#FAF7F0]/95 border-2 border-[#0D0D0F] p-4 flex flex-col justify-between shadow-[6px_6px_0px_#0D0D0F]">
+              <div>
+                <div className="flex items-baseline justify-between gap-2 border-b-2 border-[#0D0D0F] pb-2">
+                  <div>
+                    <div className="text-xs font-mono-tabular font-bold text-[#C8232C]">
+                      STAGE {inspectedStage.number} · {inspectedStage.jpName}
+                    </div>
+                    <h3 className="font-display font-extrabold italic text-3xl leading-none mt-0.5">
+                      {inspectedStage.name}
+                    </h3>
+                  </div>
+                  <span className="text-xs font-mono-tabular font-bold px-2 py-0.5 border border-[#0D0D0F]">
+                    {WEATHER_LABELS[inspectedStage.weather]}
+                  </span>
+                </div>
+
+                {inspectedStage.assetStatus === 'ready' && inspectedStage.backdropUrl ? (
+                  <div className="mt-3 aspect-video w-full border-2 border-[#0D0D0F] overflow-hidden bg-[#EFECE4]">
+                    <img
+                      src={inspectedStage.backdropUrl}
+                      alt={inspectedStage.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div className="mt-3 aspect-video w-full border-2 border-dashed border-[#0D0D0F]/45 bg-[#EFECE4] p-4 flex flex-col items-center justify-center text-center gap-2">
+                    <Lock className="w-6 h-6 text-[#0D0D0F]/60" />
+                    <div className="font-display font-extrabold italic text-xl">
+                      Illustration Queued (Batch 3)
+                    </div>
+                    <p className="text-xs text-[#0D0D0F]/75 max-w-xs">
+                      This stage definition and weather profile are wired in the catalog and await its hand-inked manga backdrop plate.
+                    </p>
+                  </div>
+                )}
+
+                <p className="mt-3 text-sm font-medium text-[#0D0D0F]/85 leading-relaxed">
+                  {inspectedStage.description}
+                </p>
+                <div className="mt-2 text-xs font-mono-tabular text-[#0D0D0F]/70">
+                  Visual Direction: {inspectedStage.visualIdentity}
+                </div>
+              </div>
+
+              <div className="mt-4 pt-3 border-t-2 border-[#0D0D0F]/20 flex flex-wrap gap-2.5">
+                {inspectedStage.assetStatus === 'ready' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onSelectStage(inspectedStage.id)}
+                      className={`flex-1 py-2.5 px-4 font-display font-extrabold italic text-xl clip-manga-blade cursor-pointer whitespace-nowrap ${
+                        selectedStageId === inspectedStage.id
+                          ? 'bg-[#0D0D0F] text-[#FAF7F0]'
+                          : 'bg-[#FAF7F0] border-2 border-[#0D0D0F] text-[#0D0D0F] hover:bg-[#0D0D0F] hover:text-[#FAF7F0]'
+                      }`}
+                    >
+                      {selectedStageId === inspectedStage.id ? 'Selected Stage' : 'Select Stage'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectStage(inspectedStage.id);
+                        setSection('SELECT');
+                      }}
+                      className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 bg-[#C8232C] text-[#FAF7F0] font-display font-extrabold italic text-xl clip-manga-blade hover:bg-[#0D0D0F] cursor-pointer whitespace-nowrap"
+                    >
+                      <Swords className="w-4 h-4" />
+                      <span>Duel Here</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full py-2.5 px-4 bg-[#C5BDB0] text-[#0D0D0F]/60 font-display font-bold text-lg clip-manga-blade cursor-not-allowed whitespace-nowrap"
+                  >
+                    Pending Artwork Generation — Select Ready Stage to Play
+                  </button>
+                )}
+              </div>
+            </section>
+          </div>
+        </main>
+      )}
+
+      {/* SECTION 6: SETTINGS & CONTROLS */}
+      {section === 'SETTINGS' && (
+        <main className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-8 py-4 flex-1 flex flex-col justify-center gap-4 animate-manga-enter">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#0D0D0F] pb-3">
+            <div>
+              <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl leading-none">
+                Settings & Controls
+              </h2>
+              <p className="text-xs font-medium text-[#0D0D0F]/80 mt-1">
+                Configure audio, visual atmosphere, and review full keyboard & controller bindings.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ ...DEFAULT_GAME_SETTINGS })}
+              className="px-4 py-1.5 bg-[#FAF7F0] border-2 border-[#0D0D0F] font-display font-bold text-base clip-manga-blade hover:bg-[#0D0D0F] hover:text-[#FAF7F0] cursor-pointer whitespace-nowrap"
+            >
+              Reset Defaults
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Audio & Visual Settings */}
+            <section className="bg-[#FAF7F0]/95 border-2 border-[#0D0D0F] p-4 sm:p-5 shadow-[5px_5px_0px_#0D0D0F] space-y-4">
+              <div className="flex items-center gap-2 border-b border-[#0D0D0F]/20 pb-2">
+                <Settings className="w-4 h-4 text-[#C8232C]" />
+                <h3 className="font-display font-extrabold italic text-2xl">Audio & Presentation</h3>
+              </div>
+
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-xs font-mono-tabular font-bold">Master Volume</span>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ ...settings, muted: !settings.muted })}
+                    className="p-1.5 border border-[#0D0D0F]/40 bg-[#EFECE4] hover:bg-[#0D0D0F] hover:text-[#EFECE4] cursor-pointer"
+                    aria-label={settings.muted ? 'Unmute Audio' : 'Mute Audio'}
+                  >
+                    {settings.muted ? <VolumeX className="w-4 h-4 text-[#C8232C]" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.muted ? 0 : settings.masterVolume}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      onUpdateSettings({
+                        ...settings,
+                        masterVolume: val,
+                        muted: val === 0 ? true : false,
+                      });
+                    }}
+                    className="w-32 accent-[#C8232C] cursor-pointer"
+                    aria-label="Master Volume Slider"
+                  />
+                  <span className="w-10 text-right font-mono-tabular text-xs font-bold">
+                    {settings.muted ? '0%' : `${Math.round(settings.masterVolume * 100)}%`}
+                  </span>
+                </div>
+              </div>
+
+              {(
+                [
+                  { key: 'screenShake', label: 'Combat Screen Shake' },
+                  { key: 'environmentalParticles', label: 'Stage Weather & Ink Particles' },
+                  { key: 'backgroundParallax', label: 'Menu & Stage Camera Parallax' },
+                  { key: 'hitCallouts', label: 'Manga KO & Parry Callout Banners' },
+                  { key: 'controllerNavigation', label: 'Gamepad Menu Navigation' },
+                ] as const
+              ).map((toggle) => {
+                const active = settings[toggle.key];
+                return (
+                  <div key={toggle.key} className="flex items-center justify-between gap-3 pt-1">
+                    <span className="text-xs font-mono-tabular font-semibold">{toggle.label}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({
+                          ...settings,
+                          [toggle.key]: !active,
+                        })
+                      }
+                      className={`px-3.5 py-1 text-xs font-mono-tabular font-bold clip-manga-blade cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-[#C8232C] text-[#FAF7F0]'
+                          : 'bg-[#D6CFC2] text-[#0D0D0F]/75'
+                      }`}
+                    >
+                      {active ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                );
+              })}
+            </section>
+
+            {/* Controls Reference */}
+            <div className="space-y-3">
+              <div className="bg-[#0D0D0F]/95 text-[#EFECE4] p-4 clip-slash-panel shadow-[4px_4px_0px_#C8232C]">
+                <div className="font-mono-tabular text-xs font-bold text-[#C8232C]">Player 1 Keyboard</div>
+                <ul className="mt-2 space-y-1 text-xs font-mono-tabular">
+                  <li>Move: A / D (or Arrows in 1P) · 3× Jump: W / Space</li>
+                  <li>Drop Platform: Hold S, 2×S, or S+W</li>
+                  <li>Light / Heavy: J / K (+ Up/Down tilts & Aerials)</li>
+                  <li>Dash / Air Dodge: L · Guard / Parry: Shift</li>
+                  <li>Super Art: I or U · Emote Stamp: T · Pause: Esc / P</li>
+                </ul>
+              </div>
+
+              <div className="bg-[#0D0D0F]/95 text-[#EFECE4] p-4 clip-slash-panel-alt shadow-[4px_4px_0px_#1E40AF]">
+                <div className="font-mono-tabular text-xs font-bold text-[#60A5FA]">
+                  Player 2 & Controller
+                </div>
+                <ul className="mt-2 space-y-1 text-xs font-mono-tabular">
+                  <li>P2 Move / Jump: Arrow Keys · Atk: Numpad 1/2 or Z/X</li>
+                  <li>P2 Dodge: 3/C · Super: 4/V · Guard: 0/B</li>
+                  <li>Gamepad: Stick/D-Pad Move · A Jump · X Light · Y Heavy</li>
+                  <li>Gamepad: B/L1 Guard · R1 Dodge · R2/L2 Super</li>
+                  <li className="text-[#93C5FD]">
+                    {gamepadNames.length > 0
+                      ? `Connected: ${gamepadNames[0].slice(0, 32)}`
+                      : 'Plug in any USB / PlayStation / Xbox controller'}
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* UNLOCK CONFIRMATION MODAL */}
+      {pendingPurchase && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0D0D0F]/75 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Armory Purchase"
+        >
+          <div className="bg-[#FAF7F0] text-[#0D0D0F] border-2 border-[#0D0D0F] max-w-md w-full p-5 shadow-[8px_8px_0px_#C8232C]">
+            <div className="text-xs font-mono-tabular font-bold text-[#C8232C]">CONFIRM UNLOCK</div>
+            <h3 className="font-display font-extrabold italic text-3xl leading-none mt-1">
+              {pendingPurchase.kind === 'fighter' ? pendingPurchase.name : pendingPurchase.item.name}
+            </h3>
+            <p className="mt-2 text-xs font-medium text-[#0D0D0F]/80">
+              {pendingPurchase.kind === 'fighter'
+                ? pendingPurchase.subtitle
+                : pendingPurchase.item.description}
+            </p>
+
+            <div className="mt-4 bg-[#EFECE4] border border-[#0D0D0F]/30 p-3 font-mono-tabular text-xs space-y-1">
+              <div className="flex justify-between">
+                <span>Unlock Cost</span>
+                <span className="font-bold text-[#C8232C]">
+                  {pendingPurchase.kind === 'fighter' ? pendingPurchase.price : pendingPurchase.item.price} Coins
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>Remaining Balance</span>
+                <span className="font-bold">
+                  {inkCoins -
+                    (pendingPurchase.kind === 'fighter'
+                      ? pendingPurchase.price
+                      : pendingPurchase.item.price)}{' '}
+                  Coins
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingPurchase(null)}
+                className="px-4 py-2 bg-[#EFECE4] border-2 border-[#0D0D0F] font-display font-bold text-base clip-manga-blade hover:bg-[#0D0D0F] hover:text-[#EFECE4] cursor-pointer"
+              >
+                Cancel
               </button>
               <button
                 type="button"
-                onClick={() => setSection('HOME')}
-                className="flex items-center gap-1.5 px-4 py-1.5 bg-[#EFECE4] border-2 border-[#0D0D0F] text-[#0D0D0F] font-display font-bold text-base sm:text-lg clip-manga-blade hover:bg-[#0D0D0F] hover:text-[#EFECE4] cursor-pointer whitespace-nowrap shrink-0"
+                onClick={confirmPurchase}
+                className="px-5 py-2 bg-[#C8232C] text-[#FAF7F0] font-display font-extrabold italic text-lg clip-manga-blade hover:bg-[#0D0D0F] cursor-pointer"
               >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Menu</span>
+                Confirm Unlock
               </button>
             </div>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {FIGHTER_ROSTER.map((fighter) => {
-              const unlocked = unlockedFighters.includes(fighter.id);
-              const canAfford = inkCoins >= fighter.price;
-
-              return (
-                <article
-                  key={fighter.id}
-                  className="flex flex-col justify-between bg-[#EFECE4]/92 border-2 border-[#0D0D0F] p-3"
-                >
-                  <div>
-                    <div className="flex items-baseline justify-between border-b border-[#0D0D0F]/30 pb-1.5">
-                      <h3 className="font-display font-extrabold italic text-2xl leading-none">
-                        {fighter.name}
-                      </h3>
-                      <span className="font-mono-tabular text-xs font-bold text-[#0D0D0F]/75">
-                        {unlocked ? 'Owned' : `${fighter.price} Coins`}
-                      </span>
-                    </div>
-
-                    <div className="h-[clamp(155px,24vh,220px)] w-full my-1">
-                      <LiveFighterCanvas fighterId={fighter.id} facing={1} accentColor="#C8232C" />
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-xs font-semibold text-[#0D0D0F] truncate">{fighter.weapon}</span>
-                      <WeaponSilhouetteSvg weaponType={fighter.weaponType} />
-                    </div>
-
-                    <p className="text-[11px] leading-snug text-[#0D0D0F]/75 mb-2 min-h-[30px]">
-                      {fighter.style}
-                    </p>
-
-                    <div className="grid grid-cols-4 gap-1 text-center font-mono-tabular text-[11px] border-t border-[#0D0D0F]/15 pt-2">
-                      <div>
-                        <div className="text-[#0D0D0F]/60">STR</div>
-                        <div className="font-bold">{fighter.stats.strength}</div>
-                      </div>
-                      <div>
-                        <div className="text-[#0D0D0F]/60">DEX</div>
-                        <div className="font-bold">{fighter.stats.dexterity}</div>
-                      </div>
-                      <div>
-                        <div className="text-[#0D0D0F]/60">DEF</div>
-                        <div className="font-bold">{fighter.stats.defense}</div>
-                      </div>
-                      <div>
-                        <div className="text-[#0D0D0F]/60">SPD</div>
-                        <div className="font-bold">{fighter.stats.speed}</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 pt-2 border-t border-[#0D0D0F]/20">
-                    {unlocked ? (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSelectP1(fighter.id);
-                            setSection('SELECT');
-                          }}
-                          className={`flex-1 flex items-center justify-center gap-1 py-1.5 font-display text-base font-bold clip-manga-blade cursor-pointer whitespace-nowrap ${
-                            p1Id === fighter.id
-                              ? 'bg-[#C8232C] text-[#EFECE4]'
-                              : 'bg-[#0D0D0F] text-[#EFECE4] hover:bg-[#C8232C]'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{p1Id === fighter.id ? 'P1' : 'Equip P1'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSelectP2(fighter.id);
-                            setSection('SELECT');
-                          }}
-                          className={`flex-1 flex items-center justify-center gap-1 py-1.5 font-display text-base font-bold clip-manga-blade cursor-pointer whitespace-nowrap ${
-                            p2Id === fighter.id
-                              ? 'bg-[#1E40AF] text-[#EFECE4]'
-                              : 'bg-[#0D0D0F] text-[#EFECE4] hover:bg-[#1E40AF]'
-                          }`}
-                        >
-                          <span>{p2Id === fighter.id ? 'P2' : 'Equip P2'}</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!canAfford}
-                        onClick={() => onPurchaseFighter(fighter.id)}
-                        className={`w-full flex items-center justify-center gap-2 py-2 font-display text-lg font-bold clip-manga-blade transition-colors whitespace-nowrap ${
-                          canAfford
-                            ? 'bg-[#C8232C] text-[#EFECE4] hover:bg-[#0D0D0F] cursor-pointer'
-                            : 'bg-[#C5BDB0] text-[#0D0D0F]/55 cursor-not-allowed'
-                        }`}
-                      >
-                        <ShoppingBag className="w-4 h-4" />
-                        <span>{canAfford ? `Unlock · ${fighter.price} Coins` : `Need ${fighter.price} Coins`}</span>
-                      </button>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </main>
-      )}
-
-      {/* SECTION 4: CONTROLS & COMBAT GUIDE */}
-      {section === 'CONTROLS' && (
-        <main className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-8 py-4 flex-1 flex flex-col justify-center gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#0D0D0F] pb-3">
-            <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl">
-              Controls & Combat Guide
-            </h2>
-            <button
-              type="button"
-              onClick={() => setSection('HOME')}
-              className="flex items-center gap-1.5 px-4 py-1.5 bg-[#0D0D0F] text-[#EFECE4] font-display font-bold text-base sm:text-lg clip-manga-blade hover:bg-[#C8232C] cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back to Menu</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
-            <div className="bg-[#0D0D0F]/95 text-[#EFECE4] p-4 sm:p-5 clip-slash-panel shadow-[5px_5px_0px_#C8232C]">
-              <div className="font-mono-tabular text-xs font-bold text-[#C8232C]">Player 1 Keyboard</div>
-              <h3 className="font-display text-2xl font-extrabold mt-0.5 mb-2.5">Movement & Strikes</h3>
-              <ul className="space-y-1.5 text-xs font-mono-tabular">
-                <li>Move: A / D (or Left/Right in 1P)</li>
-                <li>Triple Jump: W / Space</li>
-                <li>Drop Platform: Hold Down, 2×S, or S+W</li>
-                <li>Ground Attacks: J / K (+ Up/Down tilts)</li>
-                <li>Aerials: Air J / K (Recovery & Ground Pound)</li>
-                <li>Dash & Air Dodge: L (+8 directions)</li>
-                <li>Guard / Parry: Shift · Super: I or U</li>
-              </ul>
-            </div>
-
-            <div className="bg-[#0D0D0F]/95 text-[#EFECE4] p-4 sm:p-5 clip-slash-panel-alt shadow-[5px_5px_0px_#1E40AF]">
-              <div className="font-mono-tabular text-xs font-bold text-[#60A5FA]">Player 2 & Mechanics</div>
-              <h3 className="font-display text-2xl font-extrabold mt-0.5 mb-2.5">2P, DI & Cancels</h3>
-              <ul className="space-y-1.5 text-xs font-mono-tabular">
-                <li>P2 Move / Jump: Arrow Keys</li>
-                <li>P2 Attack: Numpad 1/2 or Z/X</li>
-                <li>P2 Dodge / Super: 3/C · 4/V · Guard: 0/B</li>
-                <li>Gravity Cancel: Neutral Air Dodge → Attack</li>
-                <li>Dash Cancel: Jump or Attack during Dash</li>
-                <li>Chase Dodge: Dash after landing a hit</li>
-                <li>Survival DI & Tech: Hold Dir / Guard on hit</li>
-              </ul>
-            </div>
-
-            <div className="bg-[#0D0D0F]/95 text-[#EFECE4] p-4 sm:p-5 clip-slash-panel shadow-[5px_5px_0px_#D97706]">
-              <div className="font-mono-tabular text-xs font-bold text-[#FBBF24]">Controllers</div>
-              <h3 className="font-display text-2xl font-extrabold mt-0.5 mb-2.5">Gamepad Mapping</h3>
-              <ul className="space-y-1.5 text-xs font-mono-tabular">
-                <li>Move / Fast-Fall / DI: Left Stick or D-Pad</li>
-                <li>Jump / Wall Jump: Cross / A</li>
-                <li>Light Attack: Square / X</li>
-                <li>Heavy / Recovery / Ground Pound: Triangle / Y</li>
-                <li>Guard / Parry: Circle / B or L1</li>
-                <li>Dash / Air Dodge: R1 · Super: R2/L2</li>
-                <li className="pt-1 text-[#93C5FD]">
-                  {gamepadNames.length > 0
-                    ? `Connected: ${gamepadNames[0].slice(0, 28)}`
-                    : 'Plug in any USB / PS / Xbox controller'}
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setSection('SELECT')}
-              className="px-6 py-2 bg-[#C8232C] text-[#EFECE4] font-display font-bold text-lg clip-manga-blade hover:bg-[#0D0D0F] cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Go to Fighter Select
-            </button>
-          </div>
-        </main>
-      )}
-
-      {gamepadNames.length > 0 && (
-        <footer className="relative z-10 max-w-7xl w-full mx-auto px-6 sm:px-10 pb-3 text-xs font-mono-tabular font-semibold text-[#EFECE4]/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] flex items-center gap-1.5">
-          <Gamepad2 className="w-3.5 h-3.5 text-[#60A5FA]" />
-          <span>{gamepadNames.length} Controller Connected</span>
-        </footer>
+        </div>
       )}
     </div>
   );

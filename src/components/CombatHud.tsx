@@ -8,6 +8,8 @@ interface CombatHudProps {
   hud: HudSnapshot;
   customSpec?: CustomFighterSpec | null;
   mode: GameMode;
+  stageName?: string;
+  hasEmote?: boolean;
   trainingDummy?: boolean;
   muted: boolean;
   volume: number;
@@ -54,6 +56,8 @@ export const CombatHud: React.FC<CombatHudProps> = ({
   hud,
   customSpec,
   mode,
+  stageName,
+  hasEmote = false,
   trainingDummy = true,
   muted,
   volume,
@@ -212,6 +216,27 @@ export const CombatHud: React.FC<CombatHudProps> = ({
           <span className="font-mono-tabular text-xs sm:text-sm font-bold text-[#0D0D0F] px-1 sm:px-1.5 whitespace-nowrap">
             {mode === 'training' ? 'PRACTICE' : formatClock(hud.timeRemainingSec)}
           </span>
+
+          {stageName && (
+            <>
+              <div className="h-4 w-px bg-[#0D0D0F]/25 hidden lg:block" />
+              <span className="hidden lg:inline text-[11px] font-mono-tabular font-semibold text-[#0D0D0F]/75 whitespace-nowrap max-w-[140px] truncate">
+                {stageName.split(' — ')[0]}
+              </span>
+            </>
+          )}
+
+          {hasEmote && mode !== 'cpu_vs_cpu' && (
+            <>
+              <div className="h-4 w-px bg-[#0D0D0F]/25 hidden xl:block" />
+              <span
+                className="hidden xl:inline text-[10px] font-mono-tabular font-bold text-[#C8232C] whitespace-nowrap"
+                title="Press T to trigger equipped Emote"
+              >
+                T: Emote
+              </span>
+            </>
+          )}
 
           {hud.gamepadsConnected > 0 && (
             <>

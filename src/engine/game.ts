@@ -1,9 +1,11 @@
 import { FighterAI, emptyInput } from './ai';
 import { audioEngine } from './audio';
+import { DEFAULT_COSMETIC_LOADOUT, DEFAULT_GAME_SETTINGS } from './cosmetics';
 import { getMoveData, getMovePhase, isAttackState } from './moves';
 import { solveFighterSkeleton } from './poses';
 import { MangaInkRenderer } from './renderer';
 import { getFighterProfile } from './roster';
+import { getStageById } from './stages';
 import {
   AABB,
   AIDifficulty,
@@ -15,13 +17,17 @@ import {
   FighterRuntime,
   FighterState,
   GameMode,
+  GameSettings,
   HudSnapshot,
   InkParticle,
   InputSnapshot,
   JointName,
   MatchRewards,
   Platform,
+  PlayerCosmeticLoadout,
   SplatterBlob,
+  StageDefinition,
+  StageId,
 } from './types';
 
 const GRAVITY = 0.62;
@@ -71,6 +77,14 @@ function getFighterLabel(id: FighterId, customSpec?: CustomFighterSpec | null): 
       return 'Onikaze';
     case 'kagero':
       return 'Kagero';
+    case 'kard':
+      return 'Kard';
+    case 'ignis':
+      return 'Ignis';
+    case 'caliber':
+      return 'Caliber';
+    case 'sledge':
+      return 'Sledge';
     case 'custom':
       return customSpec?.name || 'Sumi-Ronin';
   }
@@ -202,6 +216,10 @@ export class InkDuelGameEngine {
   private maxComboMatch = 0;
   private parriesLandedMatch = 0;
   private guardBreaksLandedMatch = 0;
+  private activeStage: StageDefinition = getStageById('moonlit-shrine');
+  private p1Cosmetics: PlayerCosmeticLoadout = { ...DEFAULT_COSMETIC_LOADOUT };
+  private p2Cosmetics: PlayerCosmeticLoadout = { ...DEFAULT_COSMETIC_LOADOUT };
+  private settings: GameSettings = { ...DEFAULT_GAME_SETTINGS };
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
@@ -235,6 +253,41 @@ export class InkDuelGameEngine {
     this.updateCollisionBoxes();
   }
 
+  public setStage(stageId: StageId): void {
+    this.activeStage = getStageById(stageId);
+  }
+
+  public setLoadouts(p1: PlayerCosmeticLoadout, p2?: PlayerCosmeticLoadout): void {
+    this.p1Cosmetics = { ...p1 };
+    this.p2Cosmetics = p2 ? { ...p2 } : { ...DEFAULT_COSMETIC_LOADOUT };
+    if (this.fighters[0]) this.fighters[0].cosmetics = { ...this.p1Cosmetics };
+    if (this.fighters[1]) this.fighters[1].cosmetics = { ...this.p2Cosmetics };
+  }
+
+  public setSettings(next: GameSettings): void {
+    this.settings = { ...next };
+    if (!next.screenShake) {
+      this.camera.shakeMag = 0;
+      this.camera.shakeX = 0;
+      this.camera.shakeY = 0;
+    }
+  }
+
+  public triggerEmote(slot: 1 | 2): void {
+    const f = this.fighters[slot - 1];
+    if (!f || f.state === 'KO') return;
+    if (!f.cosmetics?.emote || f.cosmetics.emote === 'none') return;
+    f.emoteTimer = 95;
+    audioEngine.playUISnap(false);
+    this.spawnInkBurst(
+      f.x,
+      f.y - 70,
+      8,
+      f.cosmetics.emote === 'osu_stamp' ? '#C8232C' : '#F59E0B',
+      3.8
+    );
+  }
+
   public startMatch(
     p1Id: FighterId,
     p2Id: FighterId,
@@ -242,13 +295,17 @@ export class InkDuelGameEngine {
     aiDifficulty: AIDifficulty,
     stocks = 3,
     customSpec?: CustomFighterSpec | null,
-    matchSeconds = DEFAULT_MATCH_SECONDS
+    matchSeconds = DEFAULT_MATCH_SECONDS,
+    stageId?: StageId
   ): void {
     this.mode = mode;
     this.aiDifficulty = aiDifficulty;
     this.trainingDummy = mode === 'training';
     this.paused = false;
     this.maxStocks = stocks;
+    if (stageId) {
+      this.activeStage = getStageById(stageId);
+    }
     if (this.matchEndTimeout !== null) {
       window.clearTimeout(this.matchEndTimeout);
       this.matchEndTimeout = null;
@@ -258,6 +315,10 @@ export class InkDuelGameEngine {
     const f2 = createFighter(2, p2Id, 180, customSpec);
     f1.stocks = stocks;
     f2.stocks = stocks;
+    f1.cosmetics = { ...this.p1Cosmetics };
+    f2.cosmetics = { ...this.p2Cosmetics };
+    f1.emoteTimer = 0;
+    f2.emoteTimer = 0;
     if (mode === 'training') {
       f1.superMeter = 100;
       f2.superMeter = 100;
@@ -340,8 +401,14 @@ export class InkDuelGameEngine {
   }
 
   public setKey(code: string, down: boolean): void {
-    if (down) this.keysDown.add(code);
-    else this.keysDown.delete(code);
+    if (down) {
+      if (!this.keysDown.has(code) && code === 'KeyT' && !this.paused && this.mode !== 'cpu_vs_cpu') {
+        this.triggerEmote(1);
+      }
+      this.keysDown.add(code);
+    } else {
+      this.keysDown.delete(code);
+    }
   }
 
   public clearKeys(): void {
@@ -595,7 +662,7 @@ export class InkDuelGameEngine {
         f.stateFrame % 2 === 1;
       if (
         isDashAfterimage ||
-        (f.state === 'ATTACK_SUPER' && (f.id === 'kuroblade' || f.id === 'onikaze') && move)
+        (f.state === 'ATTACK_SUPER' && (f.id === 'kuroblade' || f.id === 'onikaze' || f.id === 'ignis' || f.id === 'kard') && move)
       ) {
         const phase = move ? getMovePhase(move, f.stateFrame) : 'ACTIVE';
         if (isDashAfterimage || (phase === 'ACTIVE' && f.stateFrame % 2 === 0)) {
@@ -787,6 +854,7 @@ export class InkDuelGameEngine {
     if (f.superFlashTimer > 0) f.superFlashTimer--;
     if (f.techBufferTimer > 0) f.techBufferTimer--;
     if (f.turnTimer > 0) f.turnTimer--;
+    if (f.emoteTimer && f.emoteTimer > 0) f.emoteTimer--;
 
     const dirX = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
     const dirY = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
@@ -1099,7 +1167,7 @@ export class InkDuelGameEngine {
         if (f.stateFrame === move.startupFrames) {
           audioEngine.playWhoosh(move.isSuper ? 1.7 : move.isHeavy ? 1.35 : 0.85);
           if (f.state === 'ATTACK_SUPER') {
-            if (f.id === 'kuroblade' || f.id === 'onikaze') {
+            if (f.id === 'kuroblade' || f.id === 'onikaze' || f.id === 'ignis') {
               f.vx = f.facing * (move.lungeVelocityX ?? 16.5);
               this.spawnInkBurst(f.x, f.y - 45, 18, f.id === 'onikaze' ? '#0D0D0F' : '#C8232C', 7.2);
               this.particles.push({
@@ -1158,8 +1226,8 @@ export class InkDuelGameEngine {
           f.vx *= 0.86;
         }
 
-        // Maintain crisp dash momentum during Kuroblade / Onikaze Super active frames, then brake cleanly
-        if (f.state === 'ATTACK_SUPER' && (f.id === 'kuroblade' || f.id === 'onikaze')) {
+        // Maintain crisp dash momentum during Kuroblade / Onikaze / Ignis Super active frames, then brake cleanly
+        if (f.state === 'ATTACK_SUPER' && (f.id === 'kuroblade' || f.id === 'onikaze' || f.id === 'ignis')) {
           if (f.stateFrame > move.startupFrames && f.stateFrame < move.startupFrames + move.activeFrames) {
             f.vx = f.facing * Math.max(Math.abs(f.vx) * 0.94, 11.5);
             f.vy = Math.min(f.vy, 0.25);
@@ -2114,15 +2182,26 @@ export class InkDuelGameEngine {
     if (move.isHeavy) {
       this.screenFlash = 0.22;
     }
+    const vfx = attacker.cosmetics?.specialVfx ?? 'sumi_brush';
+    const primaryVfx =
+      vfx === 'gold_leaf_arc' ? '#F59E0B' : vfx === 'blood_moon_flare' ? '#EF4444' : '#C8232C';
+    const inkVfx = vfx === 'blood_moon_flare' ? '#450A0A' : '#0D0D0F';
+
     if (isHighDamageHit) {
       // Procedural canvas arc-path ink splatter scaled mathematically by baseKnockback!
       const impactAngle = Math.atan2(ky, kx);
-      this.spawnHeavySplatter(cx, cy, impactAngle, '#0D0D0F', move.baseKnockback);
-      this.spawnHeavySplatter(cx, cy, impactAngle, '#C8232C', move.baseKnockback * 0.85);
+      this.spawnHeavySplatter(cx, cy, impactAngle, inkVfx, move.baseKnockback);
+      this.spawnHeavySplatter(cx, cy, impactAngle, primaryVfx, move.baseKnockback * 0.85);
     }
 
     // Manga ink splatter & slash lines
-    this.spawnInkBurst(cx, cy, move.isHeavy ? 18 : 10, '#141210', move.isHeavy ? 7.2 : 4.6);
+    this.spawnInkBurst(
+      cx,
+      cy,
+      move.isHeavy ? 18 : 10,
+      vfx === 'gold_leaf_arc' ? '#D97706' : '#141210',
+      move.isHeavy ? 7.2 : 4.6
+    );
     this.particles.push({
       x: cx,
       y: cy,
@@ -2131,7 +2210,7 @@ export class InkDuelGameEngine {
       size: move.isHeavy ? 52 : 34,
       life: 10,
       maxLife: 10,
-      color: move.isHeavy ? '#C8232C' : '#141210',
+      color: move.isHeavy || vfx !== 'sumi_brush' ? primaryVfx : '#141210',
       kind: 'ring',
     });
     this.particles.push({
@@ -2142,7 +2221,7 @@ export class InkDuelGameEngine {
       size: move.isHeavy ? 4.5 : 2.8,
       life: 8,
       maxLife: 8,
-      color: '#141210',
+      color: vfx === 'gold_leaf_arc' ? '#F59E0B' : '#141210',
       kind: 'slash_line',
       angle: (-move.launchAngle * Math.PI) / 180,
       length: move.isHeavy ? 140 : 85,
@@ -2169,24 +2248,54 @@ export class InkDuelGameEngine {
             ? Math.PI * 0.5
             : -Math.PI * 0.5;
 
+    const scoringFighter = this.fighters[f.slot === 1 ? 1 : 0];
+    const koEffect = scoringFighter?.cosmetics?.koEffect ?? 'ink_pillar';
+
     this.particles.push({
       x: f.x,
       y: f.y,
       vx: 0,
       vy: 0,
-      size: 76,
+      size: koEffect === 'sakura_tempest' ? 92 : 76,
       life: 32,
       maxLife: 32,
-      color: '#141210',
+      color: koEffect === 'shatter_seal' ? '#1E40AF' : '#141210',
       kind: 'blast_pillar',
       angle,
       length: 520,
     });
-    this.spawnInkBurst(f.x, f.y, 28, '#C8232C', 11);
-    this.spawnInkBurst(f.x, f.y, 24, '#141210', 9);
+    this.spawnInkBurst(
+      f.x,
+      f.y,
+      28,
+      koEffect === 'shatter_seal' ? '#F59E0B' : '#C8232C',
+      11
+    );
+    this.spawnInkBurst(
+      f.x,
+      f.y,
+      24,
+      koEffect === 'sakura_tempest' ? '#FDE68A' : '#141210',
+      9
+    );
+    if (koEffect === 'shatter_seal') {
+      this.spawnParryBurst(f.x, f.y, '#F59E0B');
+    } else if (koEffect === 'sakura_tempest') {
+      this.particles.push({
+        x: f.x,
+        y: f.y,
+        vx: 0,
+        vy: 0,
+        size: 135,
+        life: 24,
+        maxLife: 24,
+        color: '#C8232C',
+        kind: 'ring',
+      });
+    }
     this.spawnHeavySplatter(f.x, f.y, angle, '#0D0D0F', 13.5);
 
-    this.camera.shakeMag = 24;
+    this.camera.shakeMag = this.settings.screenShake ? 24 : 0;
     this.screenFlash = 0.52;
 
     if (this.mode === 'training') {
@@ -2338,6 +2447,7 @@ export class InkDuelGameEngine {
   }
 
   private spawnCallout(x: number, y: number, text: string, color: string): void {
+    if (!this.settings.hitCallouts) return;
     this.particles.push({
       x,
       y,
@@ -2455,7 +2565,7 @@ export class InkDuelGameEngine {
     this.camera.y += (clampedY - this.camera.y) * (this.superFreezeTimer > 0 ? 0.24 : 0.12);
     this.camera.zoom += (targetZoom - this.camera.zoom) * (this.superFreezeTimer > 0 ? 0.22 : 0.1);
 
-    if (this.camera.shakeMag > 0.2) {
+    if (this.settings.screenShake && this.camera.shakeMag > 0.2) {
       this.camera.shakeX = (Math.random() - 0.5) * this.camera.shakeMag;
       this.camera.shakeY = (Math.random() - 0.5) * this.camera.shakeMag;
       this.camera.shakeMag *= 0.78;
@@ -2492,6 +2602,11 @@ export class InkDuelGameEngine {
       slowMoActive: this.slowMoFrames > 0,
       superFlashActive: this.superFreezeTimer > 0,
       superFlashCasterSlot: this.superFlashCasterSlot,
+      stage: this.activeStage,
+      settings: {
+        environmentalParticles: this.settings.environmentalParticles,
+        backgroundParallax: this.settings.backgroundParallax,
+      },
     });
     this.ctx.restore();
   }

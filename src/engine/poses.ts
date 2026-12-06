@@ -6,6 +6,7 @@ import {
   SkeletonPose,
   Vec2,
   Vec3,
+  VictoryPoseId,
 } from './types';
 
 export const THIGH_LEN = 31;
@@ -148,6 +149,78 @@ export const POSE_IDLE_KAGERO: SkeletonPose = {
   rHip: v3(-6, -40, 9),
   rKnee: v3(-26, -21, 12),
   rFoot: v3(-40, 0, 12),
+};
+
+/** Kard (from sketch): Floating leaned trickster silhouette with splayed card-summon hands */
+export const POSE_IDLE_KARD: SkeletonPose = {
+  pelvis: v3(2, -46, 0),
+  head: v3(14, -95, 0),
+  lShoulder: v3(10, -80, -10),
+  lElbow: v3(30, -72, -13),
+  lHand: v3(46, -54, -9),
+  rShoulder: v3(2, -80, 10),
+  rElbow: v3(-16, -72, 13),
+  rHand: v3(-26, -86, 10),
+  lHip: v3(7, -46, -7),
+  lKnee: v3(26, -24, -8),
+  lFoot: v3(24, -2, -8),
+  rHip: v3(-4, -46, 7),
+  rKnee: v3(-14, -22, 9),
+  rFoot: v3(-26, 0, 9),
+};
+
+/** Ignis (from sketch): Wide-planted flaming-greave brawler with double-raised guard fists */
+export const POSE_IDLE_IGNIS: SkeletonPose = {
+  pelvis: v3(0, -43, 0),
+  head: v3(6, -92, 0),
+  lShoulder: v3(4, -76, -11),
+  lElbow: v3(18, -64, -14),
+  lHand: v3(18, -82, -10),
+  rShoulder: v3(-4, -76, 11),
+  rElbow: v3(-16, -62, 14),
+  rHand: v3(-8, -80, 11),
+  lHip: v3(6, -43, -8),
+  lKnee: v3(26, -22, -10),
+  lFoot: v3(34, 0, -10),
+  rHip: v3(-6, -43, 8),
+  rKnee: v3(-24, -22, 10),
+  rFoot: v3(-34, 0, 10),
+};
+
+/** Caliber (from sketch): Leaned-back marksman aiming oversized hand-cannon straight ahead */
+export const POSE_IDLE_CALIBER: SkeletonPose = {
+  pelvis: v3(-4, -46, 0),
+  head: v3(-10, -96, 0),
+  lShoulder: v3(-8, -80, -10),
+  lElbow: v3(-18, -66, -12),
+  lHand: v3(-10, -56, -10),
+  rShoulder: v3(-2, -80, 10),
+  rElbow: v3(22, -78, 10),
+  rHand: v3(42, -78, 6),
+  lHip: v3(2, -46, -7),
+  lKnee: v3(22, -23, -8),
+  lFoot: v3(30, 0, -8),
+  rHip: v3(-8, -46, 7),
+  rKnee: v3(-16, -24, 9),
+  rFoot: v3(-28, 0, 9),
+};
+
+/** Sledge (from sketch): Deep wide-legged two-handed foundry brace gripping massive hammer shaft */
+export const POSE_IDLE_SLEDGE: SkeletonPose = {
+  pelvis: v3(-2, -37, 0),
+  head: v3(14, -82, 0),
+  lShoulder: v3(8, -66, -12),
+  lElbow: v3(-6, -54, -14),
+  lHand: v3(-18, -46, -10),
+  rShoulder: v3(14, -66, 12),
+  rElbow: v3(28, -58, 12),
+  rHand: v3(34, -60, 8),
+  lHip: v3(6, -37, -10),
+  lKnee: v3(34, -19, -12),
+  lFoot: v3(44, 0, -12),
+  rHip: v3(-8, -37, 10),
+  rKnee: v3(-30, -19, 12),
+  rFoot: v3(-44, 0, 12),
 };
 
 export const POSE_CROUCH: SkeletonPose = {
@@ -517,7 +590,15 @@ function getIdleBase(f: FighterRuntime): SkeletonPose {
           ? POSE_IDLE_ONIKAZE
           : s.weaponType === 'odachi'
             ? POSE_IDLE_KAGERO
-            : POSE_IDLE_KURO;
+            : s.weaponType === 'cards'
+              ? POSE_IDLE_KARD
+              : s.weaponType === 'gauntlets'
+                ? POSE_IDLE_IGNIS
+                : s.weaponType === 'gun'
+                  ? POSE_IDLE_CALIBER
+                  : s.weaponType === 'sledge'
+                    ? POSE_IDLE_SLEDGE
+                    : POSE_IDLE_KURO;
     const adapted = lerpPose(base, base, 0);
     const leanPx = (s.torsoLeanDeg - 15) * 0.42;
     const cogDelta = (1 - s.cogHeightRatio) * 14;
@@ -541,9 +622,34 @@ function getIdleBase(f: FighterRuntime): SkeletonPose {
       return POSE_IDLE_ONIKAZE;
     case 'kagero':
       return POSE_IDLE_KAGERO;
+    case 'kard':
+      return POSE_IDLE_KARD;
+    case 'ignis':
+      return POSE_IDLE_IGNIS;
+    case 'caliber':
+      return POSE_IDLE_CALIBER;
+    case 'sledge':
+      return POSE_IDLE_SLEDGE;
     case 'custom':
       return POSE_IDLE_KURO;
   }
+}
+
+export function evaluateVictoryPose(
+  f: FighterRuntime,
+  poseId: VictoryPoseId,
+  frame: number
+): SkeletonPose {
+  const base = getIdleBase(f);
+  if (poseId === 'blade_salute') {
+    const raise = Math.min(1, frame / 18);
+    return lerpPose(base, POSE_LIGHT_3, raise);
+  }
+  if (poseId === 'meditation_kneel') {
+    const kneel = Math.min(1, frame / 20);
+    return lerpPose(base, POSE_CROUCH, kneel * 0.85);
+  }
+  return base;
 }
 
 export function evaluateLocalPose(
@@ -621,6 +727,47 @@ export function evaluateLocalPose(
         p.rElbow = v3(p.rElbow.x + shift * 0.55, p.rElbow.y + Math.sin(t * 0.048 - 0.6) * 2.1, p.rElbow.z);
         p.rHand = v3(p.rHand.x + shift * 0.5, p.rHand.y + Math.sin(t * 0.048 - 1.0) * 2.2, p.rHand.z);
         p.lHand = v3(p.lHand.x + shift * 0.8, p.lHand.y + heave * 0.5, p.lHand.z);
+      } else if (f.id === 'kard') {
+        // Floating Trickster Sway: buoyant vertical drift + splayed finger beckon
+        const hover = Math.sin(t * 0.075) * 3.8;
+        const sway = Math.cos(t * 0.038) * 3.0;
+        p.pelvis = v3(p.pelvis.x + sway * 0.5, p.pelvis.y + hover, p.pelvis.z);
+        p.lHip = v3(p.lHip.x + sway * 0.5, p.lHip.y + hover, p.lHip.z);
+        p.rHip = v3(p.rHip.x + sway * 0.5, p.rHip.y + hover, p.rHip.z);
+        p.head = v3(p.head.x + sway * 0.9, p.head.y + hover * 0.95, p.head.z);
+        p.lShoulder = v3(p.lShoulder.x + sway * 0.7, p.lShoulder.y + hover * 0.9, p.lShoulder.z);
+        p.rShoulder = v3(p.rShoulder.x + sway * 0.7, p.rShoulder.y + hover * 0.9, p.rShoulder.z);
+        p.lHand = v3(p.lHand.x + sway, p.lHand.y + Math.sin(t * 0.075 - 1.0) * 4.2, p.lHand.z);
+        p.rHand = v3(p.rHand.x + sway * 0.8, p.rHand.y + Math.sin(t * 0.075 - 0.4) * 3.8, p.rHand.z);
+      } else if (f.id === 'ignis') {
+        // Blazing Boxer Rhythm: tight brawler bob + rising ember shoulders
+        const bob = Math.sin(t * 0.11) * 3.0;
+        const shift = Math.sin(t * 0.055) * 2.2;
+        p.pelvis = v3(p.pelvis.x + shift, p.pelvis.y + bob * 0.65, p.pelvis.z);
+        p.head = v3(p.head.x + shift * 0.9, p.head.y + bob, p.head.z);
+        p.lShoulder = v3(p.lShoulder.x + shift, p.lShoulder.y + Math.sin(t * 0.11 - 0.5) * 3.0, p.lShoulder.z);
+        p.rShoulder = v3(p.rShoulder.x + shift, p.rShoulder.y + Math.sin(t * 0.11 - 0.5) * 3.0, p.rShoulder.z);
+        p.lHand = v3(p.lHand.x + shift * 1.1, p.lHand.y + Math.sin(t * 0.11 - 1.2) * 3.5, p.lHand.z);
+        p.rHand = v3(p.rHand.x + shift * 1.1, p.rHand.y + Math.sin(t * 0.11 - 0.8) * 3.5, p.rHand.z);
+      } else if (f.id === 'caliber') {
+        // Cool Gunslinger Aim: poised steady barrel with subtle flame-crown sway
+        const aimBreath = Math.sin(t * 0.068) * 2.0;
+        const tilt = Math.cos(t * 0.034) * 1.8;
+        p.pelvis = v3(p.pelvis.x + tilt * 0.5, p.pelvis.y + aimBreath * 0.5, p.pelvis.z);
+        p.head = v3(p.head.x + tilt, p.head.y + aimBreath * 0.8, p.head.z);
+        p.lHand = v3(p.lHand.x + tilt * 0.6, p.lHand.y + aimBreath * 0.5, p.lHand.z);
+        p.rElbow = v3(p.rElbow.x + tilt * 0.5, p.rElbow.y + aimBreath * 0.4, p.rElbow.z);
+        p.rHand = v3(p.rHand.x + tilt * 0.4, p.rHand.y + Math.sin(t * 0.068 - 0.5) * 1.4, p.rHand.z);
+      } else if (f.id === 'sledge') {
+        // Heavy Foundry Brace: deep weighted shoulder heave gripping colossal sledge
+        const heave = Math.sin(t * 0.045) * 2.6;
+        const shift = Math.sin(t * 0.023) * 2.2;
+        p.pelvis = v3(p.pelvis.x + shift, p.pelvis.y + heave * 0.4, p.pelvis.z);
+        p.head = v3(p.head.x + shift * 0.8, p.head.y + heave * 0.85, p.head.z);
+        p.lShoulder = v3(p.lShoulder.x + shift * 0.7, p.lShoulder.y + heave, p.lShoulder.z);
+        p.rShoulder = v3(p.rShoulder.x + shift * 0.7, p.rShoulder.y + heave, p.rShoulder.z);
+        p.lHand = v3(p.lHand.x + shift * 0.6, p.lHand.y + heave * 0.7, p.lHand.z);
+        p.rHand = v3(p.rHand.x + shift * 0.6, p.rHand.y + heave * 0.7, p.rHand.z);
       } else {
         // Custom Uploaded Fighter: proportion-driven bob speed, torso lean sway, and weapon poise
         const speed = f.customSpec?.bobSpeed ?? 0.08;
@@ -645,18 +792,19 @@ export function evaluateLocalPose(
       const sR = -sL;
       const cR = -cL;
 
+      const isHeavyFrame = f.id === 'kagero' || f.id === 'sledge';
       // Athletic lowered running center-of-mass + stronger forward sprint lean
-      const baseHipY = f.id === 'grimveil' ? -46 : f.id === 'onikaze' ? -45 : f.id === 'kagero' ? -40 : -41;
+      const baseHipY = f.id === 'grimveil' ? -46 : f.id === 'onikaze' || f.id === 'kard' || f.id === 'caliber' ? -45 : isHeavyFrame ? -40 : -41;
       const hipBob = Math.cos(phase * 2) * 3.0 * speedRatio;
       const hipY = baseHipY + hipBob;
 
-      const strideLen = (f.id === 'kagero' ? 26 : 31) * speedRatio;
-      const liftAmp = (f.id === 'kagero' ? 14 : 18) * speedRatio;
+      const strideLen = (isHeavyFrame ? 26 : 31) * speedRatio;
+      const liftAmp = (isHeavyFrame ? 14 : 18) * speedRatio;
       const liftL = cL > 0 ? Math.pow(cL, 0.72) * liftAmp : 0;
       const liftR = cR > 0 ? Math.pow(cR, 0.72) * liftAmp : 0;
 
-      const lean = (f.id === 'kagero' ? 12.0 : 18.5) * speedRatio;
-      const torsoHeight = f.id === 'grimveil' ? 33 : f.id === 'kagero' ? 29 : 31;
+      const lean = (isHeavyFrame ? 12.0 : 18.5) * speedRatio;
+      const torsoHeight = f.id === 'grimveil' ? 33 : isHeavyFrame ? 29 : 31;
       const shoulderY = hipY - torsoHeight;
       const shoulderTwist = sL * 5.6 * speedRatio;
 
@@ -1075,7 +1223,15 @@ export function solveFighterSkeleton(
           ? 'naginata'
           : f.id === 'kagero'
             ? 'odachi'
-            : 'sabre';
+            : f.id === 'kard'
+              ? 'cards'
+              : f.id === 'ignis'
+                ? 'gauntlets'
+                : f.id === 'caliber'
+                  ? 'gun'
+                  : f.id === 'sledge'
+                    ? 'sledge'
+                    : 'sabre';
 
   const isPlunge = f.state === 'ATTACK_GROUND_POUND';
   const isRecov = f.state === 'ATTACK_RECOVERY';
@@ -1143,6 +1299,59 @@ export function solveFighterSkeleton(
                   : Math.atan2(dirY, dirX) - 0.14;
     localBase = { x: rHand.x - Math.cos(angle) * 38, y: rHand.y - Math.sin(angle) * 38, z: rHand.z + 2 };
     localTip = { x: rHand.x + Math.cos(angle) * poleLen, y: rHand.y + Math.sin(angle) * poleLen, z: rHand.z + 5 };
+  } else if (wType === 'cards') {
+    // Kard: floating arcana card halo hovering near lead hand / forward cast point
+    const orbit = f.stateFrame * 0.06;
+    const isIdle = f.state === 'IDLE';
+    const reach = isIdle ? 36 : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' ? 76 : 58;
+    const ang = isPlunge ? 1.52 : isRecov ? -1.4 : isIdle ? -0.35 + Math.sin(orbit) * 0.18 : Math.atan2(dirY, dirX);
+    localBase = { x: rHand.x, y: rHand.y, z: rHand.z + 3 };
+    localTip = { x: rHand.x + Math.cos(ang) * reach, y: rHand.y + Math.sin(ang) * reach, z: rHand.z + 8 };
+  } else if (wType === 'gauntlets') {
+    // Ignis: colossal astral fire-hands orbiting behind shoulders in idle and projecting forward on punches
+    const fistReach = f.state === 'IDLE' ? 42 : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' ? 84 : 66;
+    const ang = isPlunge ? 1.52 : isRecov ? -1.42 : f.state === 'IDLE' ? -0.45 : Math.atan2(dirY, dirX);
+    localBase = { x: pose.lHand.x, y: pose.lHand.y, z: pose.lHand.z + 4 };
+    localTip = { x: pose.lHand.x + Math.cos(ang) * fistReach, y: pose.lHand.y + Math.sin(ang) * fistReach, z: pose.lHand.z + 10 };
+  } else if (wType === 'gun') {
+    // Caliber: oversized white-and-azure hand-cannon aimed straight ahead from rHand
+    const barrelLen = 78;
+    const angle = isPlunge
+      ? 1.5
+      : isRecov
+        ? 1.35
+        : isDashingStreak
+          ? -2.85
+          : f.state === 'IDLE'
+            ? -0.06 + Math.sin(f.stateFrame * 0.068) * 0.03
+            : f.state === 'BLOCK'
+              ? -1.1
+              : f.state === 'WALK'
+                ? -0.15 + walkSway * 0.6
+                : Math.atan2(dirY, dirX);
+    localBase = { x: rHand.x - Math.cos(angle) * 12, y: rHand.y - Math.sin(angle) * 12, z: rHand.z + 4 };
+    localTip = { x: rHand.x + Math.cos(angle) * barrelLen, y: rHand.y + Math.sin(angle) * barrelLen, z: rHand.z + 7 };
+  } else if (wType === 'sledge') {
+    // Sledge: massive two-handed foundry sledgehammer slung diagonally across shoulders
+    const maulLen = 96;
+    const maulBob = f.state === 'IDLE' ? Math.sin(f.stateFrame * 0.045 - 1.0) * 0.04 : 0;
+    const angle = isPlunge
+      ? 1.54
+      : isRecov
+        ? -1.3
+        : isDashingStreak
+          ? -2.75
+          : f.state === 'IDLE'
+            ? -2.42 + maulBob
+            : f.state === 'BLOCK'
+              ? -1.15
+              : f.state === 'WALK'
+                ? -2.3 + walkSway
+                : f.state === 'ATTACK_HEAVY' || f.state === 'ATTACK_SUPER' || f.state === 'ATTACK_AIR_SIDE'
+                  ? 0.08
+                  : Math.atan2(dirY, dirX) - 0.14;
+    localBase = { x: pose.lHand.x - Math.cos(angle) * 18, y: pose.lHand.y - Math.sin(angle) * 18, z: rHand.z + 3 };
+    localTip = { x: rHand.x + Math.cos(angle) * maulLen, y: rHand.y + Math.sin(angle) * maulLen, z: rHand.z + 7 };
   } else {
     // Kagero / Custom Odachi Greatsword shouldered or cleaved downward
     const odachiLen = 98;
@@ -1193,6 +1402,14 @@ export function getFighterIdLabel(id: FighterId): string {
       return 'Onikaze';
     case 'kagero':
       return 'Kagero';
+    case 'kard':
+      return 'Kard';
+    case 'ignis':
+      return 'Ignis';
+    case 'caliber':
+      return 'Caliber';
+    case 'sledge':
+      return 'Sledge';
     case 'custom':
       return 'Sumi-Ronin';
   }
