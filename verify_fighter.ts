@@ -1,3 +1,4 @@
+import { DEFAULT_CUSTOM_FIGHTER } from './src/engine/customFighter';
 import { getMoveData } from './src/engine/moves';
 import { solveFighterSkeleton } from './src/engine/poses';
 import { ALL_JOINTS, FighterId, FighterRuntime, FighterState, JointName } from './src/engine/types';
@@ -111,11 +112,10 @@ export function verifyFighterRig(id: FighterId, customWeapon?: NonNullable<Fight
   const f = makeDummy(id, 0);
   if (id === 'custom') {
     f.customSpec = {
+      ...DEFAULT_CUSTOM_FIGHTER,
       name: 'Test Custom',
       weaponType: customWeapon ?? 'sabre',
-      maskStyle: 'oni',
       accentColor: '#C8232C',
-      stats: { power: 6, speed: 6, defense: 6 },
     };
   }
   for (const st of TEST_STATES) {

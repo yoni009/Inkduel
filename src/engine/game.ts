@@ -2773,26 +2773,26 @@ export class InkDuelGameEngine {
     if (f.id === 'caliber' || (f.id === 'custom' && f.customSpec?.weaponType === 'gun')) {
       const aimDir = f.facing === 1 ? 0 : Math.PI;
       if (f.state === 'ATTACK_HEAVY' && rel === 1) {
-        spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, '#3B82F6', 64);
+        spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, 64, '#3B82F6');
         spawnSpeedStreaks(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, 7, 135, '#3B82F6');
         spawnDistortionRing(this.particles, f.weaponTip.x, f.weaponTip.y, 56, '#60A5FA', 12);
       } else if (f.state === 'ATTACK_DOWN_HEAVY' && rel === 1) {
-        spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, f.facing === 1 ? 0.65 : Math.PI - 0.65, '#3B82F6', 54);
+        spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, f.facing === 1 ? 0.65 : Math.PI - 0.65, 54, '#3B82F6');
         if (f.grounded) spawnGroundCracks(this.particles, f.x + f.facing * 52, f.y, 68, '#3B82F6', 20);
       } else if (f.state === 'ATTACK_SPECIAL' && rel === 0) {
-        spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, '#3B82F6', 48);
+        spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, 48, '#3B82F6');
         spawnSpeedStreaks(this.particles, f.x - f.facing * 18, f.y - 52, f.facing === 1 ? Math.PI : 0, 7, 120, '#60A5FA');
       } else if (f.state === 'ATTACK_SUPER') {
         if (rel === 0 || rel === 2 || rel === 4) {
           const useOffhand = rel === 0 || rel === 4;
           const mx = useOffhand && f.offhandWeaponTip ? f.offhandWeaponTip.x : f.weaponTip.x;
           const my = useOffhand && f.offhandWeaponTip ? f.offhandWeaponTip.y : f.weaponTip.y;
-          spawnMuzzleFlash(this.particles, mx, my, aimDir, '#3B82F6', 58);
+          spawnMuzzleFlash(this.particles, mx, my, aimDir, 58, '#3B82F6');
           spawnSpeedStreaks(this.particles, mx, my, aimDir, 6, 145, '#60A5FA');
         } else if (rel === 6) {
-          spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, '#3B82F6', 84);
+          spawnMuzzleFlash(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, 84, '#3B82F6');
           if (f.offhandWeaponTip) {
-            spawnMuzzleFlash(this.particles, f.offhandWeaponTip.x, f.offhandWeaponTip.y, aimDir, '#60A5FA', 64);
+            spawnMuzzleFlash(this.particles, f.offhandWeaponTip.x, f.offhandWeaponTip.y, aimDir, 64, '#60A5FA');
           }
           spawnSpeedStreaks(this.particles, f.weaponTip.x, f.weaponTip.y, aimDir, 10, 175, '#3B82F6');
           spawnDistortionRing(this.particles, f.weaponTip.x + f.facing * 24, f.weaponTip.y, 96, '#3B82F6', 15);
