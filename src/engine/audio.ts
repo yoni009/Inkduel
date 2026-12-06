@@ -117,23 +117,31 @@ class ProceduralAudioEngine {
     src.stop(now + dur + 0.02);
   }
 
-  /** Layered sub-bass pitch drop (140Hz -> 35Hz) + transient crack + distortion scaled by damage */
-  public playHit(damage: number, isHeavy: boolean): void {
+  /** Layered sub-bass pitch drop + transient crack + weapon-tailored resonance scaled by damage */
+  public playHit(damage: number, isHeavy: boolean, archetypeId?: string): void {
     this.init();
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
 
     const now = this.ctx.currentTime;
     const scale = Math.min(1.5, Math.max(0.5, damage / 12));
+    const isBlunt = archetypeId === 'sledge' || archetypeId === 'ignis';
+    const isBallistic = archetypeId === 'caliber';
+    const isBlade =
+      archetypeId === 'kuroblade' ||
+      archetypeId === 'grimveil' ||
+      archetypeId === 'onikaze' ||
+      archetypeId === 'kagero';
 
-    // 1. Sub-bass punch drop 140Hz -> 35Hz
+    // 1. Sub-bass punch drop
     const subOsc = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
-    subOsc.type = isHeavy ? 'triangle' : 'sine';
-    subOsc.frequency.setValueAtTime(isHeavy ? 155 : 135, now);
-    subOsc.frequency.exponentialRampToValueAtTime(35, now + (isHeavy ? 0.22 : 0.12));
+    subOsc.type = isHeavy || isBlunt ? 'triangle' : 'sine';
+    const baseStart = isBlunt ? (isHeavy ? 128 : 112) : isHeavy ? 155 : 135;
+    subOsc.frequency.setValueAtTime(baseStart, now);
+    subOsc.frequency.exponentialRampToValueAtTime(isBlunt ? 30 : 35, now + (isHeavy ? 0.23 : 0.12));
 
-    subGain.gain.setValueAtTime(0.55 * scale, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + (isHeavy ? 0.24 : 0.13));
+    subGain.gain.setValueAtTime((isBlunt ? 0.62 : 0.54) * scale, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + (isHeavy ? 0.25 : 0.13));
 
     const shaper = this.ctx.createWaveShaper();
     shaper.curve = this.createDistortionCurve(isHeavy ? 38 * scale : 14);
@@ -144,7 +152,7 @@ class ProceduralAudioEngine {
     subGain.connect(this.masterGain);
 
     subOsc.start(now);
-    subOsc.stop(now + 0.26);
+    subOsc.stop(now + 0.27);
 
     // 2. Crisp transient noise crack
     const crackSrc = this.ctx.createBufferSource();
@@ -152,10 +160,10 @@ class ProceduralAudioEngine {
 
     const hpFilter = this.ctx.createBiquadFilter();
     hpFilter.type = 'highpass';
-    hpFilter.frequency.setValueAtTime(isHeavy ? 900 : 1400, now);
+    hpFilter.frequency.setValueAtTime(isBallistic ? 2100 : isBlade ? 1650 : isHeavy ? 880 : 1400, now);
 
     const crackGain = this.ctx.createGain();
-    crackGain.gain.setValueAtTime(0.45 * scale, now);
+    crackGain.gain.setValueAtTime((isBallistic ? 0.52 : 0.44) * scale, now);
     crackGain.gain.exponentialRampToValueAtTime(0.001, now + (isHeavy ? 0.11 : 0.06));
 
     crackSrc.connect(hpFilter);
@@ -164,6 +172,22 @@ class ProceduralAudioEngine {
 
     crackSrc.start(now, Math.random() * 0.4);
     crackSrc.stop(now + 0.13);
+
+    // 3. Subtle blade ring / card snap accent
+    if (isBlade || archetypeId === 'kard') {
+      const zing = this.ctx.createOscillator();
+      const zGain = this.ctx.createGain();
+      zing.type = 'sine';
+      const zFreq = archetypeId === 'kard' ? 1480 : archetypeId === 'grimveil' ? 880 : 1240;
+      zing.frequency.setValueAtTime(zFreq, now);
+      zing.frequency.exponentialRampToValueAtTime(zFreq * 0.84, now + 0.09);
+      zGain.gain.setValueAtTime(0.08 * scale, now);
+      zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      zing.connect(zGain);
+      zGain.connect(this.masterGain);
+      zing.start(now);
+      zing.stop(now + 0.1);
+    }
   }
 
   /** High-Q metallic resonant bell harmonics for Parry & Weapon Clash */
@@ -227,6 +251,33 @@ class ProceduralAudioEngine {
     gain.connect(this.masterGain);
 
     src.start(now, Math.random() * 0.6);
+    src.stop(now + dur + 0.01);
+  }
+
+  /** Crisp cloth-and-air lift transient for short-hop vs full-hop */
+  public playJump(isShortHop = false): void {
+    this.init();
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
+
+    const now = this.ctx.currentTime;
+    const dur = isShortHop ? 0.075 : 0.12;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(isShortHop ? 760 : 540, now);
+    bp.frequency.exponentialRampToValueAtTime(isShortHop ? 1320 : 1120, now + dur);
+    bp.Q.value = 1.9;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(isShortHop ? 0.11 : 0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now, Math.random() * 0.4);
     src.stop(now + dur + 0.01);
   }
 
@@ -316,25 +367,41 @@ class ProceduralAudioEngine {
     }
   }
 
-  /** Dramatic rising resonant chime + deep ink surge for 100% Super activation */
-  public playSuperFlash(): void {
+  /** Dramatic rising resonant chime + fighter-tailored sonic signature for 100% Super activation */
+  public playSuperFlash(fighterId?: string): void {
     this.init();
     if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted) return;
 
     const now = this.ctx.currentTime;
-    const dur = 0.42;
+    const dur = 0.48;
 
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
-    sub.type = 'sawtooth';
-    sub.frequency.setValueAtTime(65, now);
-    sub.frequency.exponentialRampToValueAtTime(220, now + dur * 0.6);
-    sub.frequency.exponentialRampToValueAtTime(55, now + dur);
+    sub.type = fighterId === 'grimveil' || fighterId === 'sledge' || fighterId === 'kagero' ? 'sawtooth' : 'triangle';
+
+    const startHz =
+      fighterId === 'sledge' || fighterId === 'kagero'
+        ? 48
+        : fighterId === 'grimveil'
+          ? 54
+          : fighterId === 'caliber'
+            ? 88
+            : 68;
+    const peakHz =
+      fighterId === 'caliber'
+        ? 420
+        : fighterId === 'onikaze' || fighterId === 'kard'
+          ? 300
+          : 220;
+
+    sub.frequency.setValueAtTime(startHz, now);
+    sub.frequency.exponentialRampToValueAtTime(peakHz, now + dur * 0.55);
+    sub.frequency.exponentialRampToValueAtTime(Math.max(36, startHz * 0.78), now + dur);
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.setValueAtTime(420, now);
-    lp.frequency.exponentialRampToValueAtTime(1600, now + dur * 0.5);
+    lp.frequency.exponentialRampToValueAtTime(fighterId === 'caliber' ? 2400 : 1600, now + dur * 0.5);
 
     subGain.gain.setValueAtTime(0.32, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
@@ -345,19 +412,31 @@ class ProceduralAudioEngine {
     sub.start(now);
     sub.stop(now + dur + 0.02);
 
-    // Metallic super activation ring
-    for (const freq of [660, 1320, 1980]) {
+    const chord =
+      fighterId === 'grimveil'
+        ? [370, 554, 740]
+        : fighterId === 'caliber'
+          ? [880, 1320, 2200]
+          : fighterId === 'sledge' || fighterId === 'kagero'
+            ? [293, 440, 880]
+            : fighterId === 'ignis'
+              ? [523, 784, 1568]
+              : [660, 1320, 1980];
+
+    chord.forEach((freq, idx) => {
+      if (!this.ctx || !this.masterGain) return;
       const bell = this.ctx.createOscillator();
       const bGain = this.ctx.createGain();
-      bell.type = 'sine';
+      bell.type = fighterId === 'caliber' && idx === 2 ? 'sawtooth' : 'sine';
       bell.frequency.setValueAtTime(freq, now);
-      bGain.gain.setValueAtTime(0.14, now);
-      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      bell.frequency.exponentialRampToValueAtTime(freq * (fighterId === 'kard' ? 1.04 : 0.99), now + 0.36);
+      bGain.gain.setValueAtTime(0.12 / (idx * 0.35 + 1), now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       bell.connect(bGain);
       bGain.connect(this.masterGain);
       bell.start(now);
-      bell.stop(now + 0.38);
-    }
+      bell.stop(now + 0.4);
+    });
   }
 
   /** Muted wooden/ink thump when blocking an attack */
@@ -434,6 +513,51 @@ class ProceduralAudioEngine {
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.09);
+  }
+
+  /** Taiko strike + subtle character-tuned pentatonic victory chime */
+  public playVictoryCue(fighterId?: string): void {
+    this.init();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+
+    const now = this.ctx.currentTime;
+    const drum = this.ctx.createOscillator();
+    const dGain = this.ctx.createGain();
+    drum.type = 'triangle';
+    drum.frequency.setValueAtTime(115, now);
+    drum.frequency.exponentialRampToValueAtTime(42, now + 0.34);
+    dGain.gain.setValueAtTime(0.32, now);
+    dGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    drum.connect(dGain);
+    dGain.connect(this.masterGain);
+    drum.start(now);
+    drum.stop(now + 0.38);
+
+    const basePitch =
+      fighterId === 'grimveil'
+        ? 293.66
+        : fighterId === 'onikaze'
+          ? 392.0
+          : fighterId === 'kagero' || fighterId === 'sledge'
+            ? 246.94
+            : fighterId === 'caliber'
+              ? 349.23
+              : 329.63;
+    const notes = [basePitch, basePitch * 1.25, basePitch * 1.5, basePitch * 2.0];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const t = now + 0.06 + idx * 0.085;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx === 3 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.11, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (idx === 3 ? 0.58 : 0.34));
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.62);
+    });
   }
 }
 

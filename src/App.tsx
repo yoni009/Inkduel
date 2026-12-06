@@ -281,28 +281,8 @@ export default function App() {
       setPauseMenuOpen(false);
       setMatchRewards(null);
       setScreen('PLAYING');
-
-      setTimeout(() => {
-        const eng = engineRef.current;
-        if (eng) {
-          eng.setDebugMode(false);
-          eng.setStage(selectedStageId);
-          eng.setLoadouts(p1Cosmetics);
-          eng.setSettings(settings);
-          eng.startMatch(
-            p1Id,
-            p2Id,
-            chosenMode,
-            difficulty,
-            matchStocks,
-            null,
-            matchSeconds,
-            selectedStageId
-          );
-        }
-      }, 0);
     },
-    [difficulty, matchSeconds, matchStocks, p1Cosmetics, p1Id, p2Id, selectedStageId, settings]
+    []
   );
 
   useEffect(() => {
@@ -564,20 +544,22 @@ export default function App() {
       {screen === 'GAME_OVER' && matchRewards && (
         <VictoryOverlay
           mode={mode}
-          winnerSlot={matchRewards.winnerSlot}
-          winnerId={matchRewards.winnerSlot === 1 ? p1Id : p2Id}
           winnerCosmetics={
             matchRewards.winnerSlot === 1 ? p1Cosmetics : DEFAULT_COSMETIC_LOADOUT
           }
+          loserCosmetics={
+            matchRewards.loserSlot === 1 ? p1Cosmetics : DEFAULT_COSMETIC_LOADOUT
+          }
           stageName={`${activeStage.number} · ${activeStage.name}`}
-          p1Percent={hud.p1Percent}
-          p2Percent={hud.p2Percent}
           rewards={matchRewards}
           onRematch={() => {
             audioEngine.setMenuPaused(false);
             audioEngine.playUISnap(true);
+            setPauseMenuOpen(false);
             setMatchRewards(null);
             setScreen('PLAYING');
+            engineRef.current?.clearKeys();
+            engineRef.current?.setPaused(false);
             engineRef.current?.startMatch(
               p1Id,
               p2Id,

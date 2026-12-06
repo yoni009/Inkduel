@@ -1,12 +1,19 @@
 import React, { useEffect, useRef } from 'react';
 import { DEFAULT_COSMETIC_LOADOUT } from '../engine/cosmetics';
+import { PodiumMood } from '../engine/podiumArt';
 import { solveFighterSkeleton } from '../engine/poses';
 import { MangaInkRenderer } from '../engine/renderer';
 import { getFighterProfile } from '../engine/roster';
 import {
+  SELECTION_SHOWCASE_TOTAL_FRAMES,
+  emitShowcaseVfxForFrame,
+} from '../engine/selectionShowcases';
+import {
   ALL_JOINTS,
+  CustomFighterSpec,
   FighterId,
   FighterRuntime,
+  InkParticle,
   JointName,
   PlayerCosmeticLoadout,
   VictoryPoseId,
@@ -15,16 +22,22 @@ import {
 export function createPreviewFighter(
   id: FighterId,
   facing: 1 | -1,
-  cosmetics?: PlayerCosmeticLoadout
+  cosmetics?: PlayerCosmeticLoadout,
+  customSpec?: CustomFighterSpec | null
 ): FighterRuntime {
-  const joints = {} as Record<JointName, { name: JointName; worldX: number; worldY: number; worldZ: number }>;
+  const joints = {} as Record<
+    JointName,
+    { name: JointName; worldX: number; worldY: number; worldZ: number }
+  >;
   for (const j of ALL_JOINTS) {
     joints[j] = { name: j, worldX: 0, worldY: 0, worldZ: 0 };
   }
+  const profile = getFighterProfile(id, customSpec);
   return {
     slot: facing === 1 ? 1 : 2,
     id,
-    name: getFighterProfile(id).name,
+    name: profile.name,
+    customSpec: id === 'custom' && customSpec ? { ...customSpec } : undefined,
     x: 0,
     y: 0,
     vx: 0,
@@ -110,6 +123,31 @@ export function createPreviewFighter(
   };
 }
 
+function cloneFighterSnapshot(src: FighterRuntime): FighterRuntime {
+  const joints = {} as Record<
+    JointName,
+    { name: JointName; worldX: number; worldY: number; worldZ: number }
+  >;
+  for (const j of ALL_JOINTS) {
+    joints[j] = { ...src.joints[j] };
+  }
+  return {
+    ...src,
+    joints,
+    weaponBase: { ...src.weaponBase },
+    weaponTip: { ...src.weaponTip },
+    offhandWeaponBase: src.offhandWeaponBase ? { ...src.offhandWeaponBase } : undefined,
+    offhandWeaponTip: src.offhandWeaponTip ? { ...src.offhandWeaponTip } : undefined,
+    cosmetics: src.cosmetics ? { ...src.cosmetics } : undefined,
+    smearTrail: [],
+    offhandSmearTrail: [],
+    afterimages: [],
+    hitByAttackIds: new Set<number>(),
+  };
+}
+
+export type ShowcasePoseMode = 'showcase' | 'idle' | 'victory' | 'defeat';
+
 interface LiveFighterCanvasProps {
   fighterId: FighterId;
   facing: 1 | -1;
@@ -117,10 +155,17 @@ interface LiveFighterCanvasProps {
   previewStrikeKey?: number;
   previewEmoteKey?: number;
   cosmetics?: PlayerCosmeticLoadout;
+  customSpec?: CustomFighterSpec | null;
   victoryPose?: VictoryPoseId;
+  poseMode?: ShowcasePoseMode;
+  podiumMood?: PodiumMood;
   transparentPedestal?: boolean;
+  clickToReplay?: boolean;
   className?: string;
 }
+
+const ENTER_FRAMES = 12;
+const EXIT_FRAMES = 10;
 
 export const LiveFighterCanvas: React.FC<LiveFighterCanvasProps> = ({
   fighterId,
@@ -129,25 +174,90 @@ export const LiveFighterCanvas: React.FC<LiveFighterCanvasProps> = ({
   previewStrikeKey = 0,
   previewEmoteKey = 0,
   cosmetics,
+  customSpec,
   victoryPose,
+  poseMode,
+  podiumMood,
   transparentPedestal = true,
+  clickToReplay = true,
   className = '',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<MangaInkRenderer | null>(null);
-  const strikeFramesRef = useRef(0);
-  const emoteFramesRef = useRef(0);
-  const cosmeticsRef = useRef<PlayerCosmeticLoadout | undefined>(cosmetics);
-  const victoryPoseRef = useRef<VictoryPoseId | undefined>(victoryPose);
 
-  cosmeticsRef.current = cosmetics;
-  victoryPoseRef.current = victoryPose;
+  const resolvedMode: ShowcasePoseMode =
+    poseMode ?? (victoryPose ? 'victory' : 'showcase');
+
+  const activeFighterRef = useRef<FighterRuntime | null>(null);
+  const exitingFighterRef = useRef<FighterRuntime | null>(null);
+  const particlesRef = useRef<InkParticle[]>([]);
+
+  const enterFrameRef = useRef(ENTER_FRAMES);
+  const exitFrameRef = useRef(EXIT_FRAMES);
+  const showcaseFramesRef = useRef(resolvedMode === 'showcase' ? 1 : 0);
+  const emoteFramesRef = useRef(0);
+  const modeFrameRef = useRef(0);
+
+  const propsRef = useRef({
+    fighterId,
+    facing,
+    accentColor,
+    cosmetics,
+    customSpec,
+    victoryPose,
+    resolvedMode,
+    podiumMood,
+    transparentPedestal,
+  });
+  propsRef.current = {
+    fighterId,
+    facing,
+    accentColor,
+    cosmetics,
+    customSpec,
+    victoryPose,
+    resolvedMode,
+    podiumMood,
+    transparentPedestal,
+  };
+
+  // Smooth enter/exit transition on fighter swap (handles rapid clicks without RAF restart)
+  useEffect(() => {
+    const prev = activeFighterRef.current;
+    if (prev && (prev.id !== fighterId || prev.facing !== facing)) {
+      exitingFighterRef.current = cloneFighterSnapshot(prev);
+      exitFrameRef.current = 0;
+      particlesRef.current.length = 0;
+    }
+
+    const next = createPreviewFighter(fighterId, facing, cosmetics, customSpec);
+    solveFighterSkeleton(next, () => 0);
+    activeFighterRef.current = next;
+    enterFrameRef.current = prev ? 0 : ENTER_FRAMES;
+    modeFrameRef.current = 0;
+
+    if (resolvedMode === 'showcase') {
+      showcaseFramesRef.current = 1;
+    } else {
+      showcaseFramesRef.current = 0;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fighterId, facing, customSpec]);
 
   useEffect(() => {
-    if (previewStrikeKey > 0) {
-      strikeFramesRef.current = 1;
+    modeFrameRef.current = 0;
+    if (resolvedMode === 'showcase') {
+      showcaseFramesRef.current = 1;
+    } else {
+      showcaseFramesRef.current = 0;
     }
-  }, [previewStrikeKey]);
+  }, [resolvedMode, victoryPose]);
+
+  useEffect(() => {
+    if (previewStrikeKey > 0 && resolvedMode !== 'defeat') {
+      showcaseFramesRef.current = 1;
+    }
+  }, [previewStrikeKey, resolvedMode]);
 
   useEffect(() => {
     if (previewEmoteKey > 0) {
@@ -155,6 +265,7 @@ export const LiveFighterCanvas: React.FC<LiveFighterCanvasProps> = ({
     }
   }, [previewEmoteKey]);
 
+  // Persistent RAF loop (never torn down mid-switch)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -165,14 +276,39 @@ export const LiveFighterCanvas: React.FC<LiveFighterCanvasProps> = ({
       rendererRef.current = new MangaInkRenderer();
     }
     const renderer = rendererRef.current;
-    const fighter = createPreviewFighter(fighterId, facing, cosmeticsRef.current);
-    let frameCount = 0;
+
+    if (!activeFighterRef.current) {
+      const init = createPreviewFighter(
+        propsRef.current.fighterId,
+        propsRef.current.facing,
+        propsRef.current.cosmetics,
+        propsRef.current.customSpec
+      );
+      solveFighterSkeleton(init, () => 0);
+      activeFighterRef.current = init;
+    }
+
     let rafId = 0;
 
     const tick = () => {
-      frameCount++;
+      const cfg = propsRef.current;
+      const fighter = activeFighterRef.current!;
+      const particles = particlesRef.current;
 
-      fighter.cosmetics = cosmeticsRef.current ? { ...cosmeticsRef.current } : { ...DEFAULT_COSMETIC_LOADOUT };
+      modeFrameRef.current++;
+      if (enterFrameRef.current < ENTER_FRAMES) {
+        enterFrameRef.current++;
+      }
+      if (exitingFighterRef.current) {
+        exitFrameRef.current++;
+        if (exitFrameRef.current >= EXIT_FRAMES) {
+          exitingFighterRef.current = null;
+        }
+      }
+
+      fighter.cosmetics = cfg.cosmetics
+        ? { ...cfg.cosmetics }
+        : { ...DEFAULT_COSMETIC_LOADOUT };
       if (emoteFramesRef.current > 0) {
         fighter.emoteTimer = emoteFramesRef.current;
         emoteFramesRef.current--;
@@ -180,23 +316,52 @@ export const LiveFighterCanvas: React.FC<LiveFighterCanvasProps> = ({
         fighter.emoteTimer = 0;
       }
 
-      const yawBreath = Math.sin(frameCount * 0.022) * 0.12;
-      fighter.yawAngle = facing * 1.15 + yawBreath;
+      const yawAmp = cfg.resolvedMode === 'defeat' ? 0.04 : 0.12;
+      const yawBreath = Math.sin(modeFrameRef.current * 0.022) * yawAmp;
+      fighter.yawAngle = cfg.facing * 1.15 + yawBreath;
 
-      const activeVictoryPose = victoryPoseRef.current;
+      const playingShowcase =
+        showcaseFramesRef.current > 0 &&
+        showcaseFramesRef.current <= SELECTION_SHOWCASE_TOTAL_FRAMES;
 
-      if (strikeFramesRef.current > 0 && strikeFramesRef.current <= 28) {
-        fighter.state = 'ATTACK_LIGHT_2';
-        fighter.stateFrame = strikeFramesRef.current;
-        solveFighterSkeleton(fighter, () => 0, { startup: 6, active: 8, recovery: 14 });
-        strikeFramesRef.current++;
-        if (strikeFramesRef.current > 28) {
-          strikeFramesRef.current = 0;
+      let activeVictoryPose: VictoryPoseId | undefined;
+      let defeatFrame: number | undefined;
+
+      if (playingShowcase) {
+        const sFrame = showcaseFramesRef.current;
+        fighter.state = sFrame > 22 && sFrame < 66 ? 'ATTACK_LIGHT_2' : 'IDLE';
+        fighter.stateFrame = sFrame;
+        solveFighterSkeleton(fighter, () => 0, undefined, undefined, sFrame);
+        emitShowcaseVfxForFrame(fighter, sFrame, particles);
+        showcaseFramesRef.current++;
+        if (showcaseFramesRef.current > SELECTION_SHOWCASE_TOTAL_FRAMES) {
+          showcaseFramesRef.current = 0;
         }
-      } else if (!activeVictoryPose) {
+      } else if (cfg.resolvedMode === 'defeat') {
         fighter.state = 'IDLE';
-        fighter.stateFrame = frameCount;
+        fighter.stateFrame = modeFrameRef.current;
+        defeatFrame = modeFrameRef.current;
+      } else if (cfg.resolvedMode === 'victory' || cfg.victoryPose) {
+        activeVictoryPose = cfg.victoryPose ?? 'calm_guard';
+      } else {
+        fighter.state = 'IDLE';
+        fighter.stateFrame = modeFrameRef.current;
         solveFighterSkeleton(fighter, () => 0);
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life--;
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.kind === 'dust_cloud') {
+          p.vx *= 0.92;
+          p.vy -= 0.02;
+        }
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      if (particles.length > 90) {
+        particles.splice(0, particles.length - 90);
       }
 
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -215,10 +380,24 @@ export const LiveFighterCanvas: React.FC<LiveFighterCanvasProps> = ({
         rect.width,
         rect.height,
         fighter,
-        transparentPedestal,
-        accentColor,
-        strikeFramesRef.current > 0 ? undefined : activeVictoryPose,
-        frameCount
+        cfg.transparentPedestal,
+        cfg.accentColor,
+        activeVictoryPose,
+        modeFrameRef.current,
+        particles,
+        {
+          mood:
+            cfg.podiumMood ??
+            (cfg.resolvedMode === 'defeat'
+              ? 'defeat'
+              : cfg.resolvedMode === 'victory'
+                ? 'victory'
+                : 'select'),
+          defeatFrame,
+          enterProgress: enterFrameRef.current / ENTER_FRAMES,
+          exitingFighter: exitingFighterRef.current,
+          exitProgress: exitingFighterRef.current ? exitFrameRef.current / EXIT_FRAMES : 1,
+        }
       );
       ctx.restore();
 
@@ -227,16 +406,18 @@ export const LiveFighterCanvas: React.FC<LiveFighterCanvasProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [fighterId, facing, accentColor, transparentPedestal]);
+  }, []);
 
   return (
     <canvas
       ref={canvasRef}
       onClick={() => {
-        strikeFramesRef.current = 1;
+        if (clickToReplay && resolvedMode !== 'defeat') {
+          showcaseFramesRef.current = 1;
+        }
       }}
-      title="Click fighter to preview strike"
-      className={`block w-full h-full cursor-pointer ${className}`}
+      title={clickToReplay ? 'Click fighter to replay signature showcase' : undefined}
+      className={`block w-full h-full ${clickToReplay ? 'cursor-pointer' : ''} ${className}`}
     />
   );
 };

@@ -637,7 +637,7 @@ export function evaluateKurobladeCombatPose(
   }
 
   if (f.state === 'ATTACK_SUPER') {
-    const w = getPhaseWindow(sf, timings, { s: 9, a: 10, r: 15 });
+    const w = getPhaseWindow(sf, timings, { s: 11, a: 24, r: 18 });
     const kneelFocus = modPose(idle, {
       pelvis: v3(-8, -25, 0),
       head: v3(20, -56, 0),
@@ -670,7 +670,7 @@ export function evaluateKurobladeCombatPose(
       lFoot: v3(38, -4, -8),
       rFoot: v3(-46, 0, 8),
     });
-    const blitzFinish = modPose(idle, {
+    const blitzCross3 = modPose(idle, {
       pelvis: v3(20, -34, 0),
       head: v3(46, -66, 0),
       lShoulder: v3(36, -56, -10),
@@ -682,33 +682,52 @@ export function evaluateKurobladeCombatPose(
       lFoot: v3(44, 0, -8),
       rFoot: v3(-56, 0, 8),
     });
+    const zanshinSheath = modPose(idle, {
+      pelvis: v3(6, -34, 0),
+      head: v3(18, -78, 0),
+      lShoulder: v3(14, -62, -10),
+      lElbow: v3(2, -52, -12),
+      lHand: v3(-8, -40, -8),
+      rShoulder: v3(10, -62, 10),
+      rElbow: v3(-12, -46, 14),
+      rHand: v3(-10, -35, 14),
+      lFoot: v3(44, 0, -10),
+      rFoot: v3(-42, 0, 10),
+    });
     if (w.phase === 'STARTUP') {
       return { pose: lerpPoseLocal(idle, kneelFocus, easeOutCubic(w.tPhase)), weaponAngle: -2.95 };
     }
     if (w.phase === 'ACTIVE') {
-      if (w.tPhase < 0.32) {
-        const sub = w.tPhase / 0.32;
+      if (w.tPhase < 0.28) {
+        const sub = w.tPhase / 0.28;
         return {
           pose: lerpPoseLocal(kneelFocus, blitzSlash1, easeOutCubic(sub)),
           weaponAngle: lerpNum(-2.75, 0.14, easeOutCubic(sub)),
         };
       }
-      if (w.tPhase < 0.65) {
-        const sub = (w.tPhase - 0.32) / 0.33;
+      if (w.tPhase < 0.56) {
+        const sub = (w.tPhase - 0.28) / 0.28;
         return {
           pose: lerpPoseLocal(blitzSlash1, blitzSlash2, easeOutCubic(sub)),
-          weaponAngle: lerpNum(0.4, -1.25, easeOutCubic(sub)),
+          weaponAngle: lerpNum(0.32, -1.28, easeOutCubic(sub)),
         };
       }
-      const sub = (w.tPhase - 0.65) / 0.35;
+      if (w.tPhase < 0.82) {
+        const sub = (w.tPhase - 0.56) / 0.26;
+        return {
+          pose: lerpPoseLocal(blitzSlash2, blitzCross3, easeOutCubic(sub)),
+          weaponAngle: lerpNum(-1.55, 0.22, easeOutCubic(sub)),
+        };
+      }
+      const sub = (w.tPhase - 0.82) / 0.18;
       return {
-        pose: lerpPoseLocal(blitzSlash2, blitzFinish, easeOutCubic(sub)),
-        weaponAngle: lerpNum(-1.55, 0.22, easeOutCubic(sub)),
+        pose: lerpPoseLocal(blitzCross3, zanshinSheath, easeOutCubic(sub)),
+        weaponAngle: lerpNum(0.22, -2.65, easeOutCubic(sub)),
       };
     }
     return {
-      pose: lerpPoseLocal(blitzFinish, idle, easeInOutQuad(w.tPhase)),
-      weaponAngle: lerpNum(0.22, -0.24, easeInOutQuad(w.tPhase)),
+      pose: lerpPoseLocal(zanshinSheath, idle, easeInOutQuad(w.tPhase)),
+      weaponAngle: lerpNum(-2.65, -0.24, easeInOutQuad(w.tPhase)),
     };
   }
 
@@ -1082,10 +1101,10 @@ export function evaluateOnikazeCombatPose(
   }
 
   if (f.state === 'ATTACK_SUPER') {
-    const w = getPhaseWindow(sf, timings, { s: 8, a: 11, r: 14 });
+    const w = getPhaseWindow(sf, timings, { s: 10, a: 26, r: 17 });
     const coil = modPose(idle, {
-      pelvis: v3(-8, -36, 0),
-      head: v3(14, -80, 0),
+      pelvis: v3(-8, -34, 0),
+      head: v3(14, -78, 0),
       lFoot: v3(40, 0, -9),
       rFoot: v3(-42, 0, 9),
     });
@@ -1097,30 +1116,59 @@ export function evaluateOnikazeCombatPose(
       lFoot: v3(46, 0, -8),
       rFoot: v3(-50, 0, 8),
     });
+    const skySkewer = modPose(idle, {
+      pelvis: v3(10, -56, 0),
+      head: v3(16, -106, 0),
+      lShoulder: v3(18, -88, -10),
+      rShoulder: v3(14, -88, 10),
+      lKnee: v3(30, -44, -8),
+      lFoot: v3(20, -18, -8),
+      rFoot: v3(-26, -6, 8),
+    });
     if (w.phase === 'STARTUP') {
       const t = easeOutCubic(w.tPhase);
-      const ang = lerpNum(-0.34, -0.08, t);
+      const ang = lerpNum(-0.34, -0.06, t);
       return {
         pose: lerpPoseLocal(idle, coil, t),
         weaponAngle: ang,
-        useTwoHandGrip: { angle: ang, rearX: lerpNum(8, -14, t), rearY: -62, rearZ: 10, spacing: 24 },
+        useTwoHandGrip: { angle: ang, rearX: lerpNum(8, -18, t), rearY: -60, rearZ: 10, spacing: 24 },
       };
     }
     if (w.phase === 'ACTIVE') {
-      const ang = w.tPhase < 0.3 ? 0.08 : w.tPhase < 0.65 ? -0.45 : lerpNum(-0.65, 0.14, (w.tPhase - 0.65) / 0.35);
-      const rx = w.tPhase < 0.3 ? 34 : w.tPhase < 0.65 ? 26 : 38;
+      if (w.tPhase < 0.42) {
+        const sub = w.tPhase / 0.42;
+        const thrustOsc = Math.sin(sub * Math.PI * 3);
+        const ang = lerpNum(-0.08, 0.08, sub) + thrustOsc * 0.14;
+        const rx = 24 + thrustOsc * 14;
+        return {
+          pose: lerpPoseLocal(coil, barrage, Math.min(1, sub * 1.8)),
+          weaponAngle: ang,
+          useTwoHandGrip: { angle: ang, rearX: rx, rearY: -64, rearZ: 8, spacing: 25 },
+        };
+      }
+      if (w.tPhase < 0.74) {
+        const sub = (w.tPhase - 0.42) / 0.32;
+        const ang = lerpNum(0.08, -2.55, easeOutCubic(sub));
+        return {
+          pose: barrage,
+          weaponAngle: ang,
+          useTwoHandGrip: { angle: ang, rearX: 18, rearY: lerpNum(-64, -76, sub), rearZ: 8, spacing: 25 },
+        };
+      }
+      const sub = (w.tPhase - 0.74) / 0.26;
+      const ang = lerpNum(-2.55, -1.08, easeOutCubic(sub));
       return {
-        pose: barrage,
+        pose: lerpPoseLocal(barrage, skySkewer, easeOutCubic(sub)),
         weaponAngle: ang,
-        useTwoHandGrip: { angle: ang, rearX: rx, rearY: -64, rearZ: 8, spacing: 25 },
+        useTwoHandGrip: { angle: ang, rearX: lerpNum(18, 28, sub), rearY: lerpNum(-64, -84, sub), rearZ: 8, spacing: 25 },
       };
     }
     const t = easeInOutQuad(w.tPhase);
-    const ang = lerpNum(0.14, -0.34, t);
+    const ang = lerpNum(-1.08, -0.34, t);
     return {
-      pose: lerpPoseLocal(barrage, idle, t),
+      pose: lerpPoseLocal(skySkewer, idle, t),
       weaponAngle: ang,
-      useTwoHandGrip: { angle: ang, rearX: lerpNum(38, 8, t), rearY: -62, rearZ: 10, spacing: 26 },
+      useTwoHandGrip: { angle: ang, rearX: lerpNum(28, 8, t), rearY: lerpNum(-84, -62, t), rearZ: 10, spacing: 26 },
     };
   }
 
@@ -1137,6 +1185,25 @@ export function evaluateKageroCombatPose(
   timings?: { startup: number; active: number; recovery: number }
 ): CombatPoseResult | null {
   const sf = f.stateFrame;
+
+  if (f.state === 'IDLE') {
+    const heave = Math.sin(sf * 0.048) * 2.4;
+    const shift = Math.sin(sf * 0.024) * 2.0;
+    const p = modPose(idle, {
+      pelvis: v3(idle.pelvis.x + shift, idle.pelvis.y + heave * 0.45, 0),
+      lHip: v3(idle.lHip.x + shift * 0.85, idle.lHip.y + heave * 0.45, -9),
+      rHip: v3(idle.rHip.x + shift * 0.85, idle.rHip.y + heave * 0.45, 9),
+      head: v3(idle.head.x + shift * 0.7, idle.head.y + heave * 0.8, 0),
+      lShoulder: v3(idle.lShoulder.x + shift * 0.6, idle.lShoulder.y + heave * 0.9, -12),
+      rShoulder: v3(idle.rShoulder.x + shift * 0.6, idle.rShoulder.y + heave * 0.9, 12),
+    });
+    const ang = -2.42 + Math.sin(sf * 0.048 - 1.1) * 0.045;
+    return {
+      pose: p,
+      weaponAngle: ang,
+      useTwoHandGrip: { angle: ang, rearX: 16 + shift * 0.5, rearY: -64 + heave * 0.7, rearZ: 8, spacing: 18 },
+    };
+  }
 
   if (f.state === 'WALK') {
     const speedRatio = Math.min(1.12, Math.max(0.4, Math.abs(f.vx) / 5.2));
@@ -1157,16 +1224,17 @@ export function evaluateKageroCombatPose(
       lShoulder: v3(12 * speedRatio, hipY - 30, -12),
       rShoulder: v3(6 * speedRatio, hipY - 30, 12),
       head: v3(16 * speedRatio, hipY - 46, 0),
-      lElbow: v3(30, hipY - 22 - Math.max(0, -sL) * 4, -15),
-      lHand: v3(38 - sL * 7 * speedRatio, hipY - 14 - Math.max(0, -sL) * 6, -13),
-      rElbow: v3(-12, hipY - 42, 14),
-      rHand: v3(-9, hipY - 54, 10),
       lKnee: v3(sL * stride * 0.56 + 14, hipY * 0.52 - liftL * 0.55, -11),
       lFoot: v3(sL * stride + 6, -liftL, -11),
       rKnee: v3(sR * stride * 0.56 + 10, hipY * 0.52 - liftR * 0.55, 11),
       rFoot: v3(sR * stride - 6, -liftR, 11),
     });
-    return { pose: p, weaponAngle: -2.44 + Math.sin(phase - 0.5) * 0.08 };
+    const ang = -2.44 + Math.sin(phase - 0.5) * 0.08;
+    return {
+      pose: p,
+      weaponAngle: ang,
+      useTwoHandGrip: { angle: ang, rearX: 16 * speedRatio, rearY: hipY - 22, rearZ: 8, spacing: 18 },
+    };
   }
 
   if (f.state === 'BLOCK') {
@@ -1505,62 +1573,85 @@ export function evaluateKageroCombatPose(
   }
 
   if (f.state === 'ATTACK_SUPER') {
-    const w = getPhaseWindow(sf, timings, { s: 11, a: 9, r: 17 });
-    const kneelHoist = modPose(idle, {
-      pelvis: v3(-6, -34, 0),
-      head: v3(4, -84, 0),
-      lFoot: v3(40, 0, -12),
-      rFoot: v3(-44, 0, 12),
+    const w = getPhaseWindow(sf, timings, { s: 15, a: 22, r: 20 });
+    const shikoLift = modPose(idle, {
+      pelvis: v3(-6, -42, 0),
+      head: v3(6, -90, 0),
+      lKnee: v3(36, -44, -12),
+      lFoot: v3(46, -24, -12),
+      rFoot: v3(-32, 0, 12),
     });
-    const surgeUp = modPose(idle, {
-      pelvis: v3(14, -46, 0),
-      head: v3(18, -94, 0),
-      lShoulder: v3(20, -76, -12),
-      rShoulder: v3(16, -76, 12),
-      lFoot: v3(46, 0, -11),
-      rFoot: v3(-48, 0, 11),
+    const shikoStomp = modPose(idle, {
+      pelvis: v3(-2, -32, 0),
+      head: v3(8, -80, 0),
+      lFoot: v3(48, 0, -12),
+      rFoot: v3(-46, 0, 12),
+    });
+    const skyLeap = modPose(idle, {
+      pelvis: v3(12, -54, 0),
+      head: v3(14, -104, 0),
+      lShoulder: v3(18, -84, -12),
+      rShoulder: v3(14, -84, 12),
+      lFoot: v3(36, -12, -11),
+      rFoot: v3(-38, -8, 11),
     });
     const earthCrush = modPose(idle, {
-      pelvis: v3(18, -28, 0),
-      head: v3(36, -64, 0),
-      lShoulder: v3(32, -52, -12),
-      rShoulder: v3(28, -52, 12),
+      pelvis: v3(18, -24, 0),
+      head: v3(36, -58, 0),
+      lShoulder: v3(32, -48, -12),
+      rShoulder: v3(28, -48, 12),
       lFoot: v3(52, 0, -12),
       rFoot: v3(-50, 0, 12),
     });
     if (w.phase === 'STARTUP') {
-      const t = easeOutCubic(w.tPhase);
-      const ang = lerpNum(-2.55, -1.92, t);
+      if (w.tPhase < 0.55) {
+        const sub = easeOutCubic(w.tPhase / 0.55);
+        const ang = lerpNum(-2.42, -2.08, sub);
+        return {
+          pose: lerpPoseLocal(idle, shikoLift, sub),
+          weaponAngle: ang,
+          useTwoHandGrip: { angle: ang, rearX: 12, rearY: lerpNum(-64, -84, sub), rearZ: 8, spacing: 19 },
+        };
+      }
+      const sub = easeOutCubic((w.tPhase - 0.55) / 0.45);
+      const ang = lerpNum(-2.08, -1.85, sub);
       return {
-        pose: lerpPoseLocal(idle, kneelHoist, t),
+        pose: lerpPoseLocal(shikoLift, shikoStomp, sub),
         weaponAngle: ang,
-        useTwoHandGrip: { angle: ang, rearX: 4, rearY: lerpNum(-64, -92, t), rearZ: 8, spacing: 20 },
+        useTwoHandGrip: { angle: ang, rearX: 8, rearY: lerpNum(-84, -92, sub), rearZ: 8, spacing: 20 },
       };
     }
     if (w.phase === 'ACTIVE') {
-      if (w.tPhase < 0.36) {
-        const u = w.tPhase / 0.36;
-        const ang = lerpNum(-1.92, -0.95, u);
+      if (w.tPhase < 0.46) {
+        const u = easeOutCubic(w.tPhase / 0.46);
+        const ang = lerpNum(-1.85, -1.08, u);
         return {
-          pose: lerpPoseLocal(kneelHoist, surgeUp, u),
+          pose: lerpPoseLocal(shikoStomp, skyLeap, u),
           weaponAngle: ang,
-          useTwoHandGrip: { angle: ang, rearX: 16, rearY: lerpNum(-88, -74, u), rearZ: 8, spacing: 20 },
+          useTwoHandGrip: { angle: ang, rearX: 18, rearY: lerpNum(-92, -88, u), rearZ: 8, spacing: 20 },
         };
       }
-      const u = clamp01((w.tPhase - 0.36) / 0.64);
-      const ang = lerpNum(-0.95, 0.32, easeOutCubic(u));
+      if (w.tPhase < 0.74) {
+        const u = easeOutCubic((w.tPhase - 0.46) / 0.28);
+        const ang = lerpNum(-1.08, 0.34, u);
+        return {
+          pose: lerpPoseLocal(skyLeap, earthCrush, u),
+          weaponAngle: ang,
+          useTwoHandGrip: { angle: ang, rearX: lerpNum(18, 28, u), rearY: lerpNum(-88, -36, u), rearZ: 8, spacing: 20 },
+        };
+      }
       return {
-        pose: lerpPoseLocal(surgeUp, earthCrush, easeOutCubic(u)),
-        weaponAngle: ang,
-        useTwoHandGrip: { angle: ang, rearX: lerpNum(16, 26, u), rearY: lerpNum(-74, -38, u), rearZ: 8, spacing: 20 },
+        pose: earthCrush,
+        weaponAngle: 0.34,
+        useTwoHandGrip: { angle: 0.34, rearX: 28, rearY: -36, rearZ: 8, spacing: 20 },
       };
     }
     const t = easeInOutQuad(w.tPhase);
-    const ang = lerpNum(0.32, -2.55, t);
+    const ang = lerpNum(0.34, -2.42, t);
     return {
       pose: lerpPoseLocal(earthCrush, idle, t),
       weaponAngle: ang,
-      useTwoHandGrip: { angle: ang, rearX: lerpNum(26, 6, t), rearY: lerpNum(-38, -78, t), rearZ: 10, spacing: 18 },
+      useTwoHandGrip: { angle: ang, rearX: lerpNum(28, 16, t), rearY: lerpNum(-36, -64, t), rearZ: 8, spacing: 18 },
     };
   }
 
@@ -1577,6 +1668,26 @@ export function evaluateGrimveilCombatPose(
   timings?: { startup: number; active: number; recovery: number }
 ): CombatPoseResult | null {
   const sf = f.stateFrame;
+
+  if (f.state === 'IDLE') {
+    const breath = Math.sin(sf * 0.052) * 2.6;
+    const torsoSway = Math.sin(sf * 0.026) * 3.0;
+    const shoulderHeave = Math.sin(sf * 0.052 - 0.85) * 2.4;
+    const p = modPose(idle, {
+      pelvis: v3(idle.pelvis.x + torsoSway * 0.45, idle.pelvis.y + breath * 0.38, 0),
+      lHip: v3(idle.lHip.x + torsoSway * 0.45, idle.lHip.y + breath * 0.38, -7),
+      rHip: v3(idle.rHip.x + torsoSway * 0.45, idle.rHip.y + breath * 0.38, 7),
+      lShoulder: v3(idle.lShoulder.x + torsoSway * 0.8, idle.lShoulder.y + shoulderHeave, -10),
+      rShoulder: v3(idle.rShoulder.x + torsoSway * 0.8, idle.rShoulder.y + shoulderHeave, 10),
+      head: v3(idle.head.x + torsoSway * 1.1, idle.head.y + Math.sin(sf * 0.052 - 1.45) * 2.2, 0),
+    });
+    const ang = -1.78 + Math.sin(sf * 0.052 - 1.2) * 0.045;
+    return {
+      pose: p,
+      weaponAngle: ang,
+      useTwoHandGrip: { angle: ang, rearX: 12 + torsoSway * 0.6, rearY: -50 + breath * 0.5, rearZ: 10, spacing: 24 },
+    };
+  }
 
   if (f.state === 'WALK') {
     const speedRatio = Math.min(1.18, Math.max(0.4, Math.abs(f.vx) / 5.7));
@@ -1596,16 +1707,17 @@ export function evaluateGrimveilCombatPose(
       lShoulder: v3(16 * speedRatio, hipY - 33, -10),
       rShoulder: v3(11 * speedRatio, hipY - 33, 10),
       head: v3(22 * speedRatio, hipY - 47, 0),
-      lElbow: v3(20 - sL * 9 * speedRatio, hipY - 14, -12),
-      lHand: v3(24 - sL * 14 * speedRatio, hipY + 2, -10),
-      rElbow: v3(2 + sL * 6 * speedRatio, hipY - 18, 12),
-      rHand: v3(-8 + sL * 8 * speedRatio, hipY - 8, 13),
       lKnee: v3(sL * stride * 0.55 + 12, hipY * 0.52 - liftL * 0.5, -8),
       lFoot: v3(sL * stride + 4, -liftL, -8),
       rKnee: v3(sR * stride * 0.55 + 10, hipY * 0.52 - liftR * 0.5, 8),
       rFoot: v3(sR * stride - 4, -liftR, 8),
     });
-    return { pose: p, weaponAngle: -2.56 + Math.sin(phase - 0.5) * 0.09 };
+    const ang = -2.48 + Math.sin(phase - 0.5) * 0.08;
+    return {
+      pose: p,
+      weaponAngle: ang,
+      useTwoHandGrip: { angle: ang, rearX: 16 * speedRatio, rearY: hipY - 10, rearZ: 10, spacing: 24 },
+    };
   }
 
   if (f.state === 'BLOCK') {
@@ -1900,7 +2012,7 @@ export function evaluateGrimveilCombatPose(
   }
 
   if (f.state === 'ATTACK_SUPER') {
-    const w = getPhaseWindow(sf, timings, { s: 10, a: 9, r: 16 });
+    const w = getPhaseWindow(sf, timings, { s: 13, a: 24, r: 19 });
     const abyssCrouch = modPose(idle, {
       pelvis: v3(-8, -36, 0),
       head: v3(10, -78, 0),
@@ -1908,39 +2020,61 @@ export function evaluateGrimveilCombatPose(
       rFoot: v3(-40, 0, 8),
     });
     const reapVortex = modPose(idle, {
-      pelvis: v3(16, -44, 0),
-      head: v3(26, -86, 0),
-      lFoot: v3(44, 0, -8),
-      rFoot: v3(-44, 0, 8),
+      pelvis: v3(12, -46, 0),
+      head: v3(22, -90, 0),
+      lFoot: v3(44, -4, -8),
+      rFoot: v3(-44, -4, 8),
+    });
+    const eclipseFinish = modPose(idle, {
+      pelvis: v3(18, -36, 0),
+      head: v3(34, -74, 0),
+      lShoulder: v3(28, -60, -10),
+      rShoulder: v3(24, -60, 10),
+      lFoot: v3(48, 0, -8),
+      rFoot: v3(-48, 0, 8),
     });
     if (w.phase === 'STARTUP') {
       const t = easeOutCubic(w.tPhase);
-      const ang = lerpNum(-2.4, -2.25, t);
+      const ang = lerpNum(-1.78, -2.35, t);
       return {
         pose: lerpPoseLocal(idle, abyssCrouch, t),
         weaponAngle: ang,
-        useTwoHandGrip: { angle: ang, rearX: -6, rearY: -54, rearZ: 10, spacing: 24 },
+        useTwoHandGrip: { angle: ang, rearX: lerpNum(12, -6, t), rearY: lerpNum(-50, -56, t), rearZ: 10, spacing: 24 },
       };
     }
     if (w.phase === 'ACTIVE') {
-      const ang =
-        w.tPhase < 0.35
-          ? lerpNum(-2.25, -0.35, w.tPhase / 0.35)
-          : w.tPhase < 0.7
-            ? lerpNum(-0.35, 0.85, (w.tPhase - 0.35) / 0.35)
-            : lerpNum(0.85, -1.85, (w.tPhase - 0.7) / 0.3);
+      if (w.tPhase < 0.44) {
+        const sub = w.tPhase / 0.44;
+        const ang = lerpNum(-2.35, 0.52, easeOutCubic(sub));
+        return {
+          pose: lerpPoseLocal(abyssCrouch, reapVortex, Math.min(1, sub * 1.4)),
+          weaponAngle: ang,
+          useTwoHandGrip: { angle: ang, rearX: 16, rearY: -62, rearZ: 8, spacing: 25 },
+        };
+      }
+      if (w.tPhase < 0.74) {
+        const sub = (w.tPhase - 0.44) / 0.3;
+        const ang = lerpNum(0.52, -1.82, easeOutCubic(sub));
+        return {
+          pose: reapVortex,
+          weaponAngle: ang,
+          useTwoHandGrip: { angle: ang, rearX: 18, rearY: lerpNum(-62, -78, sub), rearZ: 8, spacing: 25 },
+        };
+      }
+      const sub = (w.tPhase - 0.74) / 0.26;
+      const ang = lerpNum(-1.82, 0.42, easeOutCubic(sub));
       return {
-        pose: reapVortex,
+        pose: lerpPoseLocal(reapVortex, eclipseFinish, easeOutCubic(sub)),
         weaponAngle: ang,
-        useTwoHandGrip: { angle: ang, rearX: 18, rearY: -64, rearZ: 8, spacing: 25 },
+        useTwoHandGrip: { angle: ang, rearX: lerpNum(18, 22, sub), rearY: lerpNum(-78, -46, sub), rearZ: 8, spacing: 24 },
       };
     }
     const t = easeInOutQuad(w.tPhase);
-    const ang = lerpNum(-1.85, -2.4, t);
+    const ang = lerpNum(0.42, -1.78, t);
     return {
-      pose: lerpPoseLocal(reapVortex, idle, t),
+      pose: lerpPoseLocal(eclipseFinish, idle, t),
       weaponAngle: ang,
-      useTwoHandGrip: { angle: ang, rearX: lerpNum(18, -6, t), rearY: -62, rearZ: 10, spacing: 24 },
+      useTwoHandGrip: { angle: ang, rearX: lerpNum(22, 12, t), rearY: lerpNum(-46, -50, t), rearZ: 10, spacing: 24 },
     };
   }
 
@@ -2293,58 +2427,74 @@ export function evaluateSledgeCombatPose(
   }
 
   if (f.state === 'ATTACK_SUPER') {
-    const w = getPhaseWindow(sf, timings, { s: 11, a: 9, r: 17 });
+    const w = getPhaseWindow(sf, timings, { s: 15, a: 23, r: 21 });
     const windup = modPose(idle, {
-      pelvis: v3(-8, -34, 0),
-      head: v3(6, -82, 0),
+      pelvis: v3(-8, -32, 0),
+      head: v3(6, -78, 0),
       lFoot: v3(42, 0, -12),
       rFoot: v3(-46, 0, 12),
     });
-    const upperSwing = modPose(idle, {
-      pelvis: v3(12, -46, 0),
-      head: v3(18, -94, 0),
-      lFoot: v3(46, 0, -12),
-      rFoot: v3(-48, 0, 12),
+    const helicopterSpin = modPose(idle, {
+      pelvis: v3(8, -42, 0),
+      head: v3(18, -88, 0),
+      lFoot: v3(44, -4, -12),
+      rFoot: v3(-44, -4, 12),
+    });
+    const upperLeap = modPose(idle, {
+      pelvis: v3(12, -52, 0),
+      head: v3(16, -98, 0),
+      lFoot: v3(38, -12, -12),
+      rFoot: v3(-38, -10, 12),
     });
     const anvilCrash = modPose(idle, {
-      pelvis: v3(16, -24, 0),
-      head: v3(36, -60, 0),
+      pelvis: v3(16, -22, 0),
+      head: v3(36, -56, 0),
       lFoot: v3(52, 0, -12),
       rFoot: v3(-50, 0, 12),
     });
     if (w.phase === 'STARTUP') {
       const t = easeOutCubic(w.tPhase);
-      const ang = lerpNum(-0.28, -2.05, t);
+      const ang = lerpNum(-0.28, -2.18, t);
       return {
         pose: lerpPoseLocal(idle, windup, t),
         weaponAngle: ang,
-        useTwoHandGrip: { angle: ang, rearX: -4, rearY: lerpNum(-48, -84, t), rearZ: 8, spacing: 26 },
+        useTwoHandGrip: { angle: ang, rearX: -6, rearY: lerpNum(-47, -84, t), rearZ: 8, spacing: 26 },
       };
     }
     if (w.phase === 'ACTIVE') {
-      if (w.tPhase < 0.36) {
-        const u = w.tPhase / 0.36;
-        const ang = lerpNum(-2.05, -0.75, u);
+      if (w.tPhase < 0.44) {
+        const sub = w.tPhase / 0.44;
+        const ang = lerpNum(-2.18, 0.72, sub);
         return {
-          pose: lerpPoseLocal(windup, upperSwing, u),
+          pose: lerpPoseLocal(windup, helicopterSpin, Math.min(1, sub * 1.4)),
           weaponAngle: ang,
-          useTwoHandGrip: { angle: ang, rearX: 14, rearY: lerpNum(-82, -68, u), rearZ: 8, spacing: 26 },
+          useTwoHandGrip: { angle: ang, rearX: 12, rearY: -62, rearZ: 8, spacing: 26 },
         };
       }
-      const u = clamp01((w.tPhase - 0.36) / 0.64);
-      const ang = lerpNum(-0.75, 0.38, easeOutCubic(u));
+      if (w.tPhase < 0.68) {
+        const sub = (w.tPhase - 0.44) / 0.24;
+        const ang = lerpNum(0.72, -1.68, easeOutCubic(sub));
+        return {
+          pose: lerpPoseLocal(helicopterSpin, upperLeap, easeOutCubic(sub)),
+          weaponAngle: ang,
+          useTwoHandGrip: { angle: ang, rearX: 14, rearY: lerpNum(-62, -84, sub), rearZ: 8, spacing: 26 },
+        };
+      }
+      const sub = (w.tPhase - 0.68) / 0.32;
+      const slamT = Math.min(1, sub * 1.45);
+      const ang = lerpNum(-1.68, 0.44, easeOutCubic(slamT));
       return {
-        pose: lerpPoseLocal(upperSwing, anvilCrash, easeOutCubic(u)),
+        pose: lerpPoseLocal(upperLeap, anvilCrash, easeOutCubic(slamT)),
         weaponAngle: ang,
-        useTwoHandGrip: { angle: ang, rearX: lerpNum(14, 20, u), rearY: lerpNum(-68, -32, u), rearZ: 8, spacing: 26 },
+        useTwoHandGrip: { angle: ang, rearX: lerpNum(14, 22, slamT), rearY: lerpNum(-84, -30, slamT), rearZ: 8, spacing: 26 },
       };
     }
     const t = easeInOutQuad(w.tPhase);
-    const ang = lerpNum(0.38, -0.28, t);
+    const ang = lerpNum(0.44, -0.28, t);
     return {
       pose: lerpPoseLocal(anvilCrash, idle, t),
       weaponAngle: ang,
-      useTwoHandGrip: { angle: ang, rearX: lerpNum(20, -14, t), rearY: lerpNum(-32, -48, t), rearZ: 10, spacing: 28 },
+      useTwoHandGrip: { angle: ang, rearX: lerpNum(22, -14, t), rearY: lerpNum(-30, -47, t), rearZ: 10, spacing: 30 },
     };
   }
 
@@ -2751,7 +2901,7 @@ export function evaluateIgnisCombatPose(
   }
 
   if (f.state === 'ATTACK_SUPER') {
-    const w = getPhaseWindow(sf, timings, { s: 10, a: 9, r: 15 });
+    const w = getPhaseWindow(sf, timings, { s: 12, a: 22, r: 18 });
     const flareOpen = modPose(idle, {
       pelvis: v3(-6, -35, 0),
       head: v3(10, -80, 0),
@@ -2763,6 +2913,18 @@ export function evaluateIgnisCombatPose(
       rHand: v3(-26, -76, 24),
       lFoot: v3(38, 0, -10),
       rFoot: v3(-42, 0, 10),
+    });
+    const boxerRush = modPose(idle, {
+      pelvis: v3(14, -40, 0),
+      head: v3(28, -82, 0),
+      lShoulder: v3(22, -68, -10),
+      lElbow: v3(40, -68, -6),
+      lHand: v3(58, -70, -2),
+      rShoulder: v3(14, -68, 10),
+      rElbow: v3(-8, -64, 14),
+      rHand: v3(-14, -68, 14),
+      lFoot: v3(44, 0, -10),
+      rFoot: v3(-46, 0, 10),
     });
     const clapCrash = modPose(idle, {
       pelvis: v3(18, -38, 0),
@@ -2776,6 +2938,18 @@ export function evaluateIgnisCombatPose(
       lFoot: v3(48, 0, -10),
       rFoot: v3(-50, 0, 10),
     });
+    const phoenixRise = modPose(idle, {
+      pelvis: v3(12, -52, 0),
+      head: v3(14, -104, 0),
+      lShoulder: v3(14, -84, -10),
+      lElbow: v3(22, -104, -6),
+      lHand: v3(28, -124, -2),
+      rShoulder: v3(14, -84, 10),
+      rElbow: v3(22, -104, 6),
+      rHand: v3(28, -124, 2),
+      lFoot: v3(34, -8, -10),
+      rFoot: v3(-36, 0, 10),
+    });
     if (w.phase === 'STARTUP') {
       const t = easeOutCubic(w.tPhase);
       return {
@@ -2785,18 +2959,34 @@ export function evaluateIgnisCombatPose(
       };
     }
     if (w.phase === 'ACTIVE') {
-      const clampT = easeOutCubic(Math.min(1, w.tPhase * 1.9));
+      if (w.tPhase < 0.38) {
+        const sub = easeOutCubic(w.tPhase / 0.38);
+        return {
+          pose: lerpPoseLocal(flareOpen, boxerRush, sub),
+          weaponAngle: lerpNum(-2.85, -1.85, sub),
+          offhandAngle: lerpNum(-2.85, 0.02, sub),
+        };
+      }
+      if (w.tPhase < 0.72) {
+        const sub = easeOutCubic((w.tPhase - 0.38) / 0.34);
+        return {
+          pose: lerpPoseLocal(boxerRush, clapCrash, sub),
+          weaponAngle: lerpNum(-1.85, 0.04, sub),
+          offhandAngle: lerpNum(0.02, -0.04, sub),
+        };
+      }
+      const sub = easeOutCubic((w.tPhase - 0.72) / 0.28);
       return {
-        pose: lerpPoseLocal(flareOpen, clapCrash, clampT),
-        weaponAngle: lerpNum(-2.85, 0.04, clampT),
-        offhandAngle: lerpNum(-2.85, -0.04, clampT),
+        pose: lerpPoseLocal(clapCrash, phoenixRise, sub),
+        weaponAngle: lerpNum(0.04, -1.48, sub),
+        offhandAngle: lerpNum(-0.04, -1.52, sub),
       };
     }
     const t = easeInOutQuad(w.tPhase);
     return {
-      pose: lerpPoseLocal(clapCrash, idle, t),
-      weaponAngle: lerpNum(0.04, -2.42, t),
-      offhandAngle: lerpNum(-0.04, -0.72, t),
+      pose: lerpPoseLocal(phoenixRise, idle, t),
+      weaponAngle: lerpNum(-1.48, -2.42, t),
+      offhandAngle: lerpNum(-1.52, -0.72, t),
     };
   }
 
@@ -3186,7 +3376,7 @@ export function evaluateCrossfireCombatPose(
   }
 
   if (f.state === 'ATTACK_SUPER') {
-    const w = getPhaseWindow(sf, timings, { s: 9, a: 10, r: 15 });
+    const w = getPhaseWindow(sf, timings, { s: 11, a: 26, r: 18 });
     const crossDraw = modPose(idle, {
       pelvis: v3(-6, -38, 0),
       head: v3(-4, -84, 0),
@@ -3198,16 +3388,40 @@ export function evaluateCrossfireCombatPose(
       rFoot: v3(-38, 0, 8),
     });
     const dualVolley = modPose(idle, {
-      pelvis: v3(-10, -44, 0),
-      head: v3(-16, -92, 0),
-      rShoulder: v3(0, -76, 10),
+      pelvis: v3(-8, -44, 0),
+      head: v3(-12, -92, 0),
+      rShoulder: v3(2, -76, 10),
       rElbow: v3(26, -78, 8),
       rHand: v3(48, -78, 5),
-      lShoulder: v3(-2, -76, -10),
-      lElbow: v3(22, -70, -8),
-      lHand: v3(44, -68, -5),
+      lShoulder: v3(0, -76, -10),
+      lElbow: v3(24, -70, -8),
+      lHand: v3(46, -68, -5),
       lFoot: v3(40, 0, -8),
       rFoot: v3(-40, 0, 8),
+    });
+    const cannonLock = modPose(idle, {
+      pelvis: v3(-12, -40, 0),
+      head: v3(-14, -86, 0),
+      rShoulder: v3(-2, -72, 10),
+      rElbow: v3(24, -74, 6),
+      rHand: v3(48, -74, 2),
+      lShoulder: v3(-4, -72, -10),
+      lElbow: v3(18, -64, -8),
+      lHand: v3(38, -68, -4),
+      lFoot: v3(44, 0, -8),
+      rFoot: v3(-44, 0, 8),
+    });
+    const cannonRecoil = modPose(idle, {
+      pelvis: v3(-18, -44, 0),
+      head: v3(-24, -92, 0),
+      rShoulder: v3(-8, -78, 10),
+      rElbow: v3(16, -86, 6),
+      rHand: v3(38, -94, 2),
+      lShoulder: v3(-10, -78, -10),
+      lElbow: v3(12, -76, -8),
+      lHand: v3(30, -80, -4),
+      lFoot: v3(36, 0, -8),
+      rFoot: v3(-46, 0, 8),
     });
     if (w.phase === 'STARTUP') {
       const t = easeOutCubic(w.tPhase);
@@ -3218,18 +3432,35 @@ export function evaluateCrossfireCombatPose(
       };
     }
     if (w.phase === 'ACTIVE') {
-      const kick = Math.sin(w.tPhase * Math.PI * 5) * 0.14;
+      if (w.tPhase < 0.54) {
+        const sub = w.tPhase / 0.54;
+        const kick = Math.sin(sub * Math.PI * 6) * 0.16;
+        return {
+          pose: lerpPoseLocal(crossDraw, dualVolley, Math.min(1, sub * 2.2)),
+          weaponAngle: -0.04 + kick,
+          offhandAngle: 0.06 - kick,
+        };
+      }
+      if (w.tPhase < 0.78) {
+        const sub = (w.tPhase - 0.54) / 0.24;
+        return {
+          pose: lerpPoseLocal(dualVolley, cannonLock, easeOutCubic(sub)),
+          weaponAngle: lerpNum(-0.04, 0.0, sub),
+          offhandAngle: lerpNum(0.06, -0.02, sub),
+        };
+      }
+      const sub = (w.tPhase - 0.78) / 0.22;
       return {
-        pose: dualVolley,
-        weaponAngle: -0.04 + kick,
-        offhandAngle: 0.08 - kick,
+        pose: lerpPoseLocal(cannonLock, cannonRecoil, easeOutCubic(Math.min(1, sub * 1.4))),
+        weaponAngle: lerpNum(0.0, -0.34, easeOutCubic(sub)),
+        offhandAngle: lerpNum(-0.02, -0.26, easeOutCubic(sub)),
       };
     }
     const t = easeInOutQuad(w.tPhase);
     return {
-      pose: lerpPoseLocal(dualVolley, idle, t),
-      weaponAngle: lerpNum(-0.04, -0.05, t),
-      offhandAngle: lerpNum(0.08, 2.02, t),
+      pose: lerpPoseLocal(cannonRecoil, idle, t),
+      weaponAngle: lerpNum(-0.34, -0.05, t),
+      offhandAngle: lerpNum(-0.26, 2.02, t),
     };
   }
 
@@ -3607,7 +3838,7 @@ export function evaluateKardCombatPose(
   }
 
   if (f.state === 'ATTACK_SUPER') {
-    const w = getPhaseWindow(sf, timings, { s: 9, a: 10, r: 15 });
+    const w = getPhaseWindow(sf, timings, { s: 11, a: 24, r: 18 });
     const trickBow = modPose(idle, {
       pelvis: v3(-6, -42, 0),
       head: v3(4, -90, 0),
@@ -3619,12 +3850,24 @@ export function evaluateKardCombatPose(
       rFoot: v3(-28, -2, 9),
     });
     const cycloneSpread = modPose(idle, {
-      pelvis: v3(10, -50, 0),
-      head: v3(18, -98, 0),
+      pelvis: v3(10, -52, 0),
+      head: v3(18, -100, 0),
       rHand: v3(58, -82, 8),
       lHand: v3(-52, -82, -8),
       lFoot: v3(24, -10, -8),
       rFoot: v3(-26, -10, 9),
+    });
+    const royalHold = modPose(idle, {
+      pelvis: v3(8, -56, 0),
+      head: v3(12, -106, 0),
+      rShoulder: v3(14, -88, 10),
+      rElbow: v3(32, -98, 6),
+      rHand: v3(46, -112, 4),
+      lShoulder: v3(2, -88, -10),
+      lElbow: v3(-14, -98, -6),
+      lHand: v3(-28, -112, -4),
+      lFoot: v3(26, -14, -8),
+      rFoot: v3(-26, -14, 9),
     });
     const guillotineSnap = modPose(idle, {
       pelvis: v3(16, -44, 0),
@@ -3647,19 +3890,27 @@ export function evaluateKardCombatPose(
       };
     }
     if (w.phase === 'ACTIVE') {
-      if (w.tPhase < 0.65) {
-        const u = w.tPhase / 0.65;
+      if (w.tPhase < 0.44) {
+        const u = w.tPhase / 0.44;
         return {
           pose: lerpPoseLocal(trickBow, cycloneSpread, easeOutCubic(u)),
           weaponAngle: lerpNum(-1.85, -0.15, u),
           offhandAngle: lerpNum(-1.25, 2.95, u),
         };
       }
-      const u = clamp01((w.tPhase - 0.65) / 0.35);
+      if (w.tPhase < 0.74) {
+        const u = (w.tPhase - 0.44) / 0.3;
+        return {
+          pose: lerpPoseLocal(cycloneSpread, royalHold, easeOutCubic(u)),
+          weaponAngle: lerpNum(-0.15, -1.35, u),
+          offhandAngle: lerpNum(2.95, -1.78, u),
+        };
+      }
+      const u = clamp01((w.tPhase - 0.74) / 0.26);
       return {
-        pose: lerpPoseLocal(cycloneSpread, guillotineSnap, easeOutCubic(u)),
-        weaponAngle: lerpNum(-0.15, 0.22, u),
-        offhandAngle: lerpNum(2.95, 0.12, u),
+        pose: lerpPoseLocal(royalHold, guillotineSnap, easeOutCubic(u)),
+        weaponAngle: lerpNum(-1.35, 0.22, u),
+        offhandAngle: lerpNum(-1.78, 0.12, u),
       };
     }
     const t = easeInOutQuad(w.tPhase);
@@ -3673,57 +3924,309 @@ export function evaluateKardCombatPose(
   return null;
 }
 
+function getWeaponTypeForRig(f: FighterRuntime): NonNullable<FighterRuntime['customSpec']>['weaponType'] {
+  if (f.id === 'custom' && f.customSpec) {
+    return f.customSpec.weaponType;
+  }
+  switch (f.id) {
+    case 'grimveil':
+      return 'scythe';
+    case 'onikaze':
+      return 'naginata';
+    case 'kagero':
+      return 'odachi';
+    case 'kard':
+      return 'cards';
+    case 'ignis':
+      return 'gauntlets';
+    case 'caliber':
+      return 'gun';
+    case 'sledge':
+      return 'sledge';
+    default:
+      return 'sabre';
+  }
+}
+
+function evaluateUtilityWeaponRig(
+  f: FighterRuntime,
+  idle: SkeletonPose,
+  timings?: { startup: number; active: number; recovery: number }
+): CombatPoseResult | null {
+  const sf = f.stateFrame;
+  const wt = getWeaponTypeForRig(f);
+  const isTwoHand = wt === 'scythe' || wt === 'naginata' || wt === 'odachi' || wt === 'sledge';
+
+  if (f.state === 'CROUCH') {
+    const t = easeOutCubic(clamp01(sf / 5));
+    const crouchPose = modPose(idle, {
+      pelvis: v3(2, -31, 0),
+      head: v3(14, -71, 0),
+      lShoulder: v3(11, -56, -11),
+      rShoulder: v3(6, -56, 11),
+      lElbow: v3(24, -48, -14),
+      lHand: v3(32, -40, -10),
+      rElbow: v3(-8, -44, 14),
+      rHand: v3(10, -40, 10),
+      lHip: v3(6, -31, -9),
+      lKnee: v3(30, -19, -13),
+      lFoot: v3(38, 0, -11),
+      rHip: v3(-4, -31, 9),
+      rKnee: v3(-26, -19, 13),
+      rFoot: v3(-36, 0, 11),
+    });
+    const pose = lerpPoseLocal(idle, crouchPose, t);
+    if (isTwoHand) {
+      const ang = wt === 'odachi' ? -2.28 : wt === 'scythe' ? -1.48 : -0.36;
+      const rearX = wt === 'odachi' ? 14 : wt === 'sledge' ? -6 : 12;
+      const spacing = wt === 'odachi' ? 18 : wt === 'sledge' ? 24 : 22;
+      return {
+        pose,
+        weaponAngle: ang,
+        useTwoHandGrip: { angle: ang, rearX, rearY: -44, rearZ: 8, spacing },
+      };
+    }
+    return {
+      pose,
+      weaponAngle: wt === 'gun' ? -0.08 : wt === 'cards' ? -0.45 : -0.34,
+      offhandAngle: wt === 'gun' ? 2.15 : -0.55,
+    };
+  }
+
+  if (f.state === 'GUARD_STUN') {
+    const sway = Math.sin(sf * 0.24) * 8;
+    const pose = modPose(idle, {
+      pelvis: v3(-4, -42, 0),
+      head: v3(-10 + sway, -86, 0),
+      lShoulder: v3(-4 + sway * 0.6, -72, -10),
+      rShoulder: v3(-8 + sway * 0.6, -72, 10),
+      lElbow: v3(-12, -52, -14),
+      lHand: v3(-8 + sway * 0.8, -38, -12),
+      rElbow: v3(10, -54, 14),
+      rHand: v3(16 - sway * 0.8, -40, 12),
+      lFoot: v3(28, 0, -10),
+      rFoot: v3(-30, 0, 10),
+    });
+    if (isTwoHand) {
+      const ang = -1.15 + sway * 0.025;
+      return {
+        pose,
+        weaponAngle: ang,
+        useTwoHandGrip: { angle: ang, rearX: 12, rearY: -46, rearZ: 8, spacing: wt === 'odachi' ? 18 : 22 },
+      };
+    }
+    return { pose, weaponAngle: -1.35 + sway * 0.02, offhandAngle: -1.9 };
+  }
+
+  if (f.state === 'KNOCKDOWN') {
+    const prone = modPose(idle, {
+      pelvis: v3(-8, -11, 0),
+      head: v3(-44, -14, 0),
+      lShoulder: v3(-28, -14, -10),
+      lElbow: v3(-36, -7, -14),
+      lHand: v3(-46, -5, -12),
+      rShoulder: v3(-30, -13, 10),
+      rElbow: v3(-14, -7, 14),
+      rHand: v3(0, -5, 12),
+      lHip: v3(-4, -11, -7),
+      lKnee: v3(18, -11, -8),
+      lFoot: v3(38, -3, -8),
+      rHip: v3(-10, -11, 7),
+      rKnee: v3(12, -14, 8),
+      rFoot: v3(32, -3, 8),
+    });
+    const crouchRise = modPose(idle, {
+      pelvis: v3(0, -32, 0),
+      head: v3(12, -72, 0),
+      lShoulder: v3(10, -56, -11),
+      rShoulder: v3(4, -56, 11),
+      lHand: v3(26, -38, -10),
+      rHand: v3(8, -38, 10),
+      lFoot: v3(36, 0, -10),
+      rFoot: v3(-36, 0, 10),
+    });
+    let pose = prone;
+    let ang = 0.06;
+    if (sf >= 26) {
+      const u = clamp01((sf - 26) / 12);
+      const eased = u * u * (3 - 2 * u);
+      if (u < 0.6) {
+        pose = lerpPoseLocal(prone, crouchRise, u / 0.6);
+        ang = lerpNum(0.06, -0.45, u / 0.6);
+      } else {
+        pose = lerpPoseLocal(crouchRise, idle, (eased - 0.36) / 0.64);
+        ang = lerpNum(-0.45, isTwoHand && wt === 'odachi' ? -2.42 : -0.35, (eased - 0.36) / 0.64);
+      }
+    }
+    return { pose, weaponAngle: ang, offhandAngle: 2.95 };
+  }
+
+  if (f.state === 'GETUP_ATTACK') {
+    const w = getPhaseWindow(sf, timings, { s: 6, a: 5, r: 12 });
+    const coil = modPose(idle, {
+      pelvis: v3(-4, -26, 0),
+      head: v3(10, -60, 0),
+      lFoot: v3(34, 0, -10),
+      rFoot: v3(-34, 0, 10),
+    });
+    const sweep = modPose(idle, {
+      pelvis: v3(14, -28, 0),
+      head: v3(32, -58, 0),
+      lShoulder: v3(26, -50, -10),
+      rShoulder: v3(28, -50, 10),
+      lElbow: v3(4, -44, -14),
+      lHand: v3(-16, -40, -14),
+      rElbow: v3(48, -42, 6),
+      rHand: v3(66, -34, 4),
+      lFoot: v3(46, 0, -9),
+      rFoot: v3(-50, 0, 9),
+    });
+    const t = w.phase === 'STARTUP' ? easeOutCubic(w.tPhase) : w.phase === 'ACTIVE' ? easeOutCubic(w.tPhase) : easeInOutQuad(w.tPhase);
+    const pose = w.phase === 'STARTUP' ? lerpPoseLocal(coil, sweep, t * 0.25) : w.phase === 'ACTIVE' ? lerpPoseLocal(coil, sweep, Math.min(1, t * 1.6)) : lerpPoseLocal(sweep, idle, t);
+    const ang = w.phase === 'STARTUP' ? lerpNum(0.2, -1.65, t) : w.phase === 'ACTIVE' ? lerpNum(-1.65, 0.14, t) : lerpNum(0.14, wt === 'odachi' ? -2.42 : -0.35, t);
+    if (isTwoHand) {
+      return {
+        pose,
+        weaponAngle: ang,
+        useTwoHandGrip: { angle: ang, rearX: w.phase === 'ACTIVE' ? 20 : 4, rearY: -38, rearZ: 8, spacing: wt === 'odachi' ? 18 : 24 },
+      };
+    }
+    return { pose, weaponAngle: ang, offhandAngle: w.phase === 'ACTIVE' ? -0.15 : -2.2 };
+  }
+
+  if (f.state === 'LEDGE_HANG' || f.state === 'LEDGE_CLIMB') {
+    const bob = Math.sin(sf * 0.1) * 2.0;
+    const hangPose = modPose(idle, {
+      pelvis: v3(-8, 22 + bob, 0),
+      head: v3(0, -24, 0),
+      lShoulder: v3(0, -6, -9),
+      lElbow: v3(8, -18, -8),
+      lHand: v3(10, -26, -5),
+      rShoulder: v3(-4, -6, 9),
+      rElbow: v3(8, -16, 8),
+      rHand: v3(10, -26, 5),
+      lHip: v3(-6, 22 + bob, -6),
+      lKnee: v3(-2, 44, -7),
+      lFoot: v3(-12 + bob * 1.2, 68 + bob, -7),
+      rHip: v3(-10, 22 + bob, 6),
+      rKnee: v3(-14, 46, 7),
+      rFoot: v3(-22 - bob * 1.2, 70 + bob, 7),
+    });
+    if (f.state === 'LEDGE_CLIMB') {
+      const u = clamp01(sf / 14);
+      const crouchTop = modPose(idle, {
+        pelvis: v3(4, -30, 0),
+        head: v3(16, -68, 0),
+        lHand: v3(28, -36, -8),
+        rHand: v3(16, -36, 8),
+        lFoot: v3(36, 0, -10),
+        rFoot: v3(-34, 0, 10),
+      });
+      return { pose: lerpPoseLocal(hangPose, crouchTop, easeOutCubic(u)), weaponAngle: lerpNum(1.78, -0.4, u), offhandAngle: 1.9 };
+    }
+    return { pose: hangPose, weaponAngle: 1.78, offhandAngle: 1.92 };
+  }
+
+  if (f.state === 'LEDGE_ATTACK') {
+    const w = getPhaseWindow(sf, timings, { s: 8, a: 6, r: 14 });
+    const hoist = modPose(idle, {
+      pelvis: v3(-4, -34, 0),
+      head: v3(8, -80, 0),
+      lShoulder: v3(4, -66, -10),
+      rShoulder: v3(-2, -66, 10),
+      lElbow: v3(-8, -84, -10),
+      lHand: v3(-14, -104, -4),
+      rElbow: v3(-16, -84, 10),
+      rHand: v3(-22, -102, 4),
+      lFoot: v3(34, 0, -10),
+      rFoot: v3(-34, 0, 10),
+    });
+    const cleave = modPose(idle, {
+      pelvis: v3(16, -36, 0),
+      head: v3(36, -74, 0),
+      lShoulder: v3(28, -62, -10),
+      rShoulder: v3(32, -62, 10),
+      lElbow: v3(10, -56, -14),
+      lHand: v3(-10, -52, -14),
+      rElbow: v3(52, -56, 6),
+      rHand: v3(70, -48, 2),
+      lFoot: v3(42, 0, -9),
+      rFoot: v3(-48, 0, 9),
+    });
+    const t = w.phase === 'STARTUP' ? easeOutCubic(w.tPhase) : w.phase === 'ACTIVE' ? easeOutCubic(w.tPhase) : easeInOutQuad(w.tPhase);
+    const pose = w.phase === 'STARTUP' ? lerpPoseLocal(hoist, cleave, t * 0.15) : w.phase === 'ACTIVE' ? lerpPoseLocal(hoist, cleave, Math.min(1, t * 1.5)) : lerpPoseLocal(cleave, idle, t);
+    const ang = w.phase === 'STARTUP' ? lerpNum(-2.2, -1.9, t) : w.phase === 'ACTIVE' ? lerpNum(-1.9, 0.28, t) : lerpNum(0.28, wt === 'odachi' ? -2.42 : -0.35, t);
+    if (isTwoHand) {
+      return {
+        pose,
+        weaponAngle: ang,
+        useTwoHandGrip: { angle: ang, rearX: w.phase === 'ACTIVE' ? 22 : -4, rearY: w.phase === 'STARTUP' ? -84 : -50, rearZ: 8, spacing: wt === 'odachi' ? 18 : 24 },
+      };
+    }
+    return { pose, weaponAngle: ang, offhandAngle: w.phase === 'ACTIVE' ? 0.18 : -1.85 };
+  }
+
+  return null;
+}
+
 export function evaluateFighterCombatPose(
   f: FighterRuntime,
   idle: SkeletonPose,
   timings?: { startup: number; active: number; recovery: number }
 ): CombatPoseResult | null {
+  let res: CombatPoseResult | null = null;
   switch (f.id) {
     case 'kuroblade':
-      return evaluateKurobladeCombatPose(f, idle, timings);
+      res = evaluateKurobladeCombatPose(f, idle, timings);
+      break;
     case 'onikaze':
-      return evaluateOnikazeCombatPose(f, idle, timings);
+      res = evaluateOnikazeCombatPose(f, idle, timings);
+      break;
     case 'kagero':
-      return evaluateKageroCombatPose(f, idle, timings);
+      res = evaluateKageroCombatPose(f, idle, timings);
+      break;
     case 'grimveil':
-      return evaluateGrimveilCombatPose(f, idle, timings);
+      res = evaluateGrimveilCombatPose(f, idle, timings);
+      break;
     case 'sledge':
-      return evaluateSledgeCombatPose(f, idle, timings);
+      res = evaluateSledgeCombatPose(f, idle, timings);
+      break;
     case 'ignis':
-      return evaluateIgnisCombatPose(f, idle, timings);
+      res = evaluateIgnisCombatPose(f, idle, timings);
+      break;
     case 'caliber':
-      return evaluateCrossfireCombatPose(f, idle, timings);
+      res = evaluateCrossfireCombatPose(f, idle, timings);
+      break;
     case 'kard':
-      return evaluateKardCombatPose(f, idle, timings);
+      res = evaluateKardCombatPose(f, idle, timings);
+      break;
     case 'custom': {
       const wt = f.customSpec?.weaponType;
       if (wt === 'naginata') {
-        return evaluateOnikazeCombatPose(f, idle, timings);
+        res = evaluateOnikazeCombatPose(f, idle, timings);
+      } else if (wt === 'odachi') {
+        res = evaluateKageroCombatPose(f, idle, timings);
+      } else if (wt === 'scythe') {
+        res = evaluateGrimveilCombatPose(f, idle, timings);
+      } else if (wt === 'sledge') {
+        res = evaluateSledgeCombatPose(f, idle, timings);
+      } else if (wt === 'gauntlets') {
+        res = evaluateIgnisCombatPose(f, idle, timings);
+      } else if (wt === 'gun') {
+        res = evaluateCrossfireCombatPose(f, idle, timings);
+      } else if (wt === 'cards') {
+        res = evaluateKardCombatPose(f, idle, timings);
+      } else if (wt === 'sabre' || !wt) {
+        res = evaluateKurobladeCombatPose(f, idle, timings);
       }
-      if (wt === 'odachi') {
-        return evaluateKageroCombatPose(f, idle, timings);
-      }
-      if (wt === 'scythe') {
-        return evaluateGrimveilCombatPose(f, idle, timings);
-      }
-      if (wt === 'sledge') {
-        return evaluateSledgeCombatPose(f, idle, timings);
-      }
-      if (wt === 'gauntlets') {
-        return evaluateIgnisCombatPose(f, idle, timings);
-      }
-      if (wt === 'gun') {
-        return evaluateCrossfireCombatPose(f, idle, timings);
-      }
-      if (wt === 'cards') {
-        return evaluateKardCombatPose(f, idle, timings);
-      }
-      if (wt === 'sabre' || !wt) {
-        return evaluateKurobladeCombatPose(f, idle, timings);
-      }
-      return null;
+      break;
     }
     default:
-      return null;
+      res = null;
   }
+
+  if (res) {
+    return res;
+  }
+  return evaluateUtilityWeaponRig(f, idle, timings);
 }

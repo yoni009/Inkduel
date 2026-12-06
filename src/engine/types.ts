@@ -346,6 +346,7 @@ export interface FighterRuntime {
   wallSide: 'left' | 'right' | null;
   wallJumpCooldown: number;
   fastFalling: boolean;
+  shortHopCutApplied?: boolean;
   ledgeSide: 'left' | 'right' | null;
   ledgeCooldown: number;
   techBufferTimer: number;
@@ -523,6 +524,16 @@ export interface HudSnapshot {
 
 export interface MatchRewards {
   winnerSlot: 1 | 2;
+  loserSlot: 1 | 2;
+  p1Id: FighterId;
+  p2Id: FighterId;
+  matchDurationSeconds: number;
+  p1DamageDealt: number;
+  p2DamageDealt: number;
+  p1DamageReceived: number;
+  p2DamageReceived: number;
+  p1KOs: number;
+  p2KOs: number;
   coinsEarned: number;
   maxCombo: number;
   parriesLanded: number;

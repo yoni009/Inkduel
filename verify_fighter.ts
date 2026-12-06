@@ -86,10 +86,20 @@ function makeDummy(id: FighterId, x = 0): FighterRuntime {
 const TEST_STATES: FighterState[] = [
   'IDLE',
   'WALK',
+  'CROUCH',
   'DASH',
   'BLOCK',
   'PARRY_ACTIVE',
+  'GUARD_STUN',
   'AIRBORNE',
+  'HITSTUN',
+  'KNOCKDOWN',
+  'TECH_ROLL',
+  'GETUP_ATTACK',
+  'LEDGE_HANG',
+  'LEDGE_CLIMB',
+  'LEDGE_ROLL',
+  'LEDGE_ATTACK',
   'ATTACK_LIGHT_1',
   'ATTACK_LIGHT_2',
   'ATTACK_LIGHT_3',
@@ -108,6 +118,22 @@ const TEST_STATES: FighterState[] = [
   'ATTACK_SUPER',
 ];
 
+function distPointToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+  return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+}
+
 export function verifyFighterRig(id: FighterId, customWeapon?: NonNullable<FighterRuntime['customSpec']>['weaponType']): void {
   const f = makeDummy(id, 0);
   if (id === 'custom') {
@@ -120,7 +146,7 @@ export function verifyFighterRig(id: FighterId, customWeapon?: NonNullable<Fight
   }
   for (const st of TEST_STATES) {
     const move = getMoveData(id, st, f.customSpec?.weaponType);
-    const total = move ? move.startupFrames + move.activeFrames + move.recoveryFrames : 16;
+    const total = move ? move.startupFrames + move.activeFrames + move.recoveryFrames : st === 'KNOCKDOWN' ? 38 : 16;
     const timings = move
       ? { startup: move.startupFrames, active: move.activeFrames, recovery: move.recoveryFrames }
       : undefined;
@@ -133,11 +159,15 @@ export function verifyFighterRig(id: FighterId, customWeapon?: NonNullable<Fight
       }
     }
 
-    for (let fr = 0; fr <= total; fr += Math.max(1, Math.floor(total / 4))) {
+    for (let fr = 0; fr <= total; fr += Math.max(1, Math.floor(total / 5))) {
       f.state = st;
       f.stateFrame = fr;
       f.walkPhase = fr * 0.4;
-      f.grounded = !st.includes('AIR') && st !== 'ATTACK_RECOVERY' && st !== 'ATTACK_GROUND_POUND';
+      f.grounded =
+        !st.includes('AIR') &&
+        st !== 'ATTACK_RECOVERY' &&
+        st !== 'ATTACK_GROUND_POUND' &&
+        st !== 'LEDGE_HANG';
       solveFighterSkeleton(f, () => 0, timings);
 
       for (const j of ALL_JOINTS) {
@@ -154,12 +184,16 @@ export function verifyFighterRig(id: FighterId, customWeapon?: NonNullable<Fight
         throw new Error(`${id} ${st} f=${fr} collapsed weapon length ${wLen.toFixed(1)}`);
       }
 
-      const dR = Math.hypot(f.joints.rHand.worldX - f.weaponBase.x, f.joints.rHand.worldY - f.weaponBase.y);
-      const dL = Math.hypot(f.joints.lHand.worldX - f.weaponBase.x, f.joints.lHand.worldY - f.weaponBase.y);
-      const dTipR = Math.hypot(f.joints.rHand.worldX - f.weaponTip.x, f.joints.rHand.worldY - f.weaponTip.y);
-      const minGrip = Math.min(dR, dL, dTipR);
-      if (minGrip > 70) {
-        throw new Error(`${id} ${st} f=${fr} detached weapon! minGrip=${minGrip.toFixed(1)}`);
+      const dShaftR = distPointToSegment(
+        f.joints.rHand.worldX,
+        f.joints.rHand.worldY,
+        f.weaponBase.x,
+        f.weaponBase.y,
+        f.weaponTip.x,
+        f.weaponTip.y
+      );
+      if (dShaftR > 10) {
+        throw new Error(`${id} ${st} f=${fr} rHand off weapon shaft! dist=${dShaftR.toFixed(1)}`);
       }
 
       if (f.offhandWeaponBase && f.offhandWeaponTip) {
@@ -170,15 +204,42 @@ export function verifyFighterRig(id: FighterId, customWeapon?: NonNullable<Fight
         if (offLen < 12) {
           throw new Error(`${id} ${st} f=${fr} collapsed offhand length ${offLen.toFixed(1)}`);
         }
-        const dOff = Math.hypot(f.joints.lHand.worldX - f.offhandWeaponBase.x, f.joints.lHand.worldY - f.offhandWeaponBase.y);
-        if (dOff > 40) {
+        const dOff = distPointToSegment(
+          f.joints.lHand.worldX,
+          f.joints.lHand.worldY,
+          f.offhandWeaponBase.x,
+          f.offhandWeaponBase.y,
+          f.offhandWeaponTip.x,
+          f.offhandWeaponTip.y
+        );
+        if (dOff > 10) {
           throw new Error(`${id} ${st} f=${fr} detached offhand weapon! dOff=${dOff.toFixed(1)}`);
         }
       }
     }
   }
+
+  // Verify selection showcase animation frames 1..108
+  for (let sf = 1; sf <= 108; sf += 6) {
+    f.state = sf >= 23 && sf <= 65 ? 'ATTACK_LIGHT_2' : 'IDLE';
+    f.stateFrame = sf;
+    f.grounded = true;
+    solveFighterSkeleton(f, () => 0, undefined, undefined, sf);
+    const dShaftR = distPointToSegment(
+      f.joints.rHand.worldX,
+      f.joints.rHand.worldY,
+      f.weaponBase.x,
+      f.weaponBase.y,
+      f.weaponTip.x,
+      f.weaponTip.y
+    );
+    if (dShaftR > 10) {
+      throw new Error(`${id} showcase f=${sf} rHand off weapon shaft! dist=${dShaftR.toFixed(1)}`);
+    }
+  }
+
   const label = customWeapon ? `custom(${customWeapon})` : id;
-  console.log(`VERIFIED ${label}: all ${TEST_STATES.length} states finite & weapon-attached.`);
+  console.log(`VERIFIED ${label}: all ${TEST_STATES.length} combat/utility states & showcases tight.`);
 }
 
 const arg = process.argv[2] || 'kuroblade';

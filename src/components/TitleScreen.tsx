@@ -25,6 +25,7 @@ import {
   applyCosmeticToLoadout,
   isCosmeticEquipped,
 } from '../engine/cosmetics';
+import { menuAtmosphere } from '../engine/menuAtmosphere';
 import { MangaInkRenderer } from '../engine/renderer';
 import { FIGHTER_ROSTER, getFighterProfile } from '../engine/roster';
 import { STAGE_CATALOG, getStageById } from '../engine/stages';
@@ -128,6 +129,10 @@ const MenuBackdropCanvas: React.FC<{
 
     let rafId = 0;
     const startMs = performance.now();
+    const motionQuery =
+      typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
 
     const tick = (now: number) => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -149,7 +154,8 @@ const MenuBackdropCanvas: React.FC<{
         (now - startMs) * 0.001,
         pointerRef.current,
         stageRef.current,
-        settingsRef.current
+        settingsRef.current,
+        Boolean(motionQuery?.matches)
       );
       ctx.restore();
 
@@ -157,7 +163,10 @@ const MenuBackdropCanvas: React.FC<{
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      menuAtmosphere.reset();
+    };
   }, []);
 
   return (
@@ -224,6 +233,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
+
+  useEffect(() => {
+    menuAtmosphere.pulse('transition', { nx: 0.5, ny: 0.45, accentColor: '#C8232C' });
+  }, [section]);
 
   useEffect(() => {
     setInspectedStageId(selectedStageId);
@@ -400,10 +413,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     const isCpuSlot = (isP1 && mode === 'cpu_vs_cpu') || (!isP1 && mode !== '2p_local');
     const unlocked = unlockedFighters.includes(fighterId) || isCpuSlot;
     if (!unlocked) {
+      menuAtmosphere.pulse('navigate');
       setArmoryTab('fighters');
       setSection('ARMORY');
       return;
     }
+    menuAtmosphere.pulse('select', {
+      nx: isP1 ? 0.28 : 0.72,
+      ny: 0.62,
+      accentColor: isP1 ? '#C8232C' : '#1E40AF',
+    });
     if (isP1) {
       onSelectP1(fighterId);
       setP1StrikeTick((t) => t + 1);
@@ -617,9 +636,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     <button
                       key={item.id}
                       type="button"
-                      onMouseEnter={() => setHomeFocusIdx(idx)}
-                      onFocus={() => setHomeFocusIdx(idx)}
-                      onClick={item.action}
+                      onMouseEnter={() => {
+                        setHomeFocusIdx(idx);
+                        menuAtmosphere.pulse('focus', {
+                          nx: 0.24,
+                          ny: 0.36 + idx * 0.08,
+                          accentColor: isPrimary ? '#C8232C' : '#0D0D0F',
+                        });
+                      }}
+                      onFocus={() => {
+                        setHomeFocusIdx(idx);
+                        menuAtmosphere.pulse('focus', {
+                          nx: 0.24,
+                          ny: 0.36 + idx * 0.08,
+                        });
+                      }}
+                      onClick={() => {
+                        menuAtmosphere.pulse('navigate', { nx: 0.24, ny: 0.36 + idx * 0.08 });
+                        item.action();
+                      }}
                       className={`group flex items-center justify-between px-5 py-2.5 clip-manga-menu-item transition-all duration-150 cursor-pointer whitespace-nowrap ${
                         isPrimary
                           ? 'py-3 bg-[#C8232C] text-[#FAF7F0] shadow-[5px_5px_0px_#0D0D0F] hover:bg-[#0D0D0F] hover:translate-x-2'
@@ -682,7 +717,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </main>
 
           <footer className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular font-semibold text-[#EFECE4]/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-            <span>Click fighter to strike · Arrows/Enter to navigate</span>
+            <span>Click fighter for showcase · Arrows/Enter to navigate</span>
             {gamepadNames.length > 0 && (
               <span className="flex items-center gap-1.5">
                 <Gamepad2 className="w-3.5 h-3.5 text-[#60A5FA]" />
@@ -889,62 +924,161 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
           </section>
 
-          {/* Duel Matchup Preview */}
-          <div className="grid grid-cols-1 lg:grid-cols-11 gap-2 items-center flex-1">
-            <section
-              onClick={() => setActiveSelectSlot(1)}
-              className="lg:col-span-5 flex flex-col items-center cursor-pointer"
-            >
-              <div className="w-full max-w-sm flex items-end justify-between border-b-2 border-[#C8232C] pb-1 px-1">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-mono-tabular font-bold text-[#C8232C]">{p1SlotLabel}</div>
-                  <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl leading-none text-[#0D0D0F] truncate">
-                    {p1Info.name}
-                  </h2>
-                </div>
-                <span className="text-xs font-medium text-[#0D0D0F]/80 shrink-0">{p1Info.weapon}</span>
-              </div>
+          {/* Duel Matchup Podium Presentation */}
+          <div className="grid grid-cols-1 lg:grid-cols-11 gap-3 items-stretch flex-1">
+            {(
+              [
+                {
+                  slot: 1 as const,
+                  label: p1SlotLabel,
+                  fighterId: p1Id,
+                  info: p1Info,
+                  facing: 1 as const,
+                  accent: '#C8232C',
+                  cosmetics: p1Cosmetics,
+                  strikeTick: p1StrikeTick,
+                  triggerReplay: () => setP1StrikeTick((t) => t + 1),
+                },
+                {
+                  slot: 2 as const,
+                  label: p2SlotLabel,
+                  fighterId: p2Id,
+                  info: p2Info,
+                  facing: -1 as const,
+                  accent: '#1E40AF',
+                  cosmetics: DEFAULT_COSMETIC_LOADOUT,
+                  strikeTick: p2StrikeTick,
+                  triggerReplay: () => setP2StrikeTick((t) => t + 1),
+                },
+              ] as const
+            ).map((panel, panelIdx) => {
+              const isSlotActive = activeSelectSlot === panel.slot;
+              return (
+                <React.Fragment key={panel.slot}>
+                  <section
+                    onClick={() => setActiveSelectSlot(panel.slot)}
+                    className={`lg:col-span-5 flex flex-col justify-between bg-[#FAF7F0]/90 border-2 p-3 transition-all cursor-pointer ${
+                      isSlotActive
+                        ? panel.slot === 1
+                          ? 'border-[#C8232C] shadow-[5px_5px_0px_#C8232C]'
+                          : 'border-[#1E40AF] shadow-[5px_5px_0px_#1E40AF]'
+                        : 'border-[#0D0D0F]/75 shadow-[3px_3px_0px_#0D0D0F] opacity-95 hover:opacity-100'
+                    }`}
+                  >
+                    {/* Header: Slot, Fighter Name, Katakana & Epithet */}
+                    <div
+                      className="flex items-start justify-between gap-2 pb-1.5 border-b-2"
+                      style={{ borderColor: panel.accent }}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-[11px] font-mono-tabular font-bold">
+                          <span style={{ color: panel.accent }}>{panel.label}</span>
+                          <span className="text-[#0D0D0F]/55">·</span>
+                          <span className="text-[#0D0D0F]/75 truncate">{panel.info.title}</span>
+                        </div>
+                        <div className="flex items-baseline gap-2 mt-0.5">
+                          <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl leading-none text-[#0D0D0F] truncate">
+                            {panel.info.name}
+                          </h2>
+                          <span className="text-[11px] font-mono-tabular text-[#0D0D0F]/60 shrink-0">
+                            {panel.info.katakana}
+                          </span>
+                        </div>
+                      </div>
 
-              <div className="relative w-full h-[clamp(170px,28vh,290px)] flex items-center justify-center">
-                <LiveFighterCanvas
-                  fighterId={p1Id}
-                  facing={1}
-                  accentColor="#C8232C"
-                  cosmetics={p1Cosmetics}
-                  previewStrikeKey={p1StrikeTick}
-                />
-              </div>
-            </section>
+                      <div className="flex flex-col items-end shrink-0 gap-1">
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-mono-tabular font-bold clip-manga-blade ${
+                            isSlotActive
+                              ? 'bg-[#0D0D0F] text-[#FAF7F0]'
+                              : 'bg-[#EFECE4] text-[#0D0D0F]/70 border border-[#0D0D0F]/25'
+                          }`}
+                        >
+                          {isSlotActive ? 'EDITING SLOT' : 'CLICK TO EDIT'}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#0D0D0F]/80">
+                          {panel.info.weapon}
+                        </span>
+                      </div>
+                    </div>
 
-            <div className="lg:col-span-1 flex flex-col items-center justify-center py-1">
-              <div className="bg-[#0D0D0F] text-[#EFECE4] font-display font-extrabold italic text-3xl px-4 py-1 -rotate-6 clip-manga-blade">
-                VS
-              </div>
-            </div>
+                    {/* Tiered Japanese Manga Podium Stage */}
+                    <div className="relative w-full h-[clamp(185px,27vh,275px)] my-1.5 bg-gradient-to-b from-[#EFECE4]/70 via-[#FAF7F0]/45 to-[#DFD8CA]/80 border border-[#0D0D0F]/25 overflow-hidden">
+                      <LiveFighterCanvas
+                        fighterId={panel.fighterId}
+                        facing={panel.facing}
+                        accentColor={panel.accent}
+                        cosmetics={panel.cosmetics}
+                        previewStrikeKey={panel.strikeTick}
+                        podiumMood="select"
+                      />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          panel.triggerReplay();
+                        }}
+                        className="absolute bottom-2 right-2 px-2 py-0.5 bg-[#0D0D0F]/85 text-[#FAF7F0] text-[10px] font-mono-tabular font-bold hover:bg-[#C8232C] transition-colors cursor-pointer"
+                      >
+                        Showcase
+                      </button>
+                    </div>
 
-            <section
-              onClick={() => setActiveSelectSlot(2)}
-              className="lg:col-span-5 flex flex-col items-center cursor-pointer"
-            >
-              <div className="w-full max-w-sm flex items-end justify-between border-b-2 border-[#1E40AF] pb-1 px-1">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-mono-tabular font-bold text-[#1E40AF]">{p2SlotLabel}</div>
-                  <h2 className="font-display font-extrabold italic text-3xl sm:text-4xl leading-none text-[#0D0D0F] truncate">
-                    {p2Info.name}
-                  </h2>
-                </div>
-                <span className="text-xs font-medium text-[#0D0D0F]/80 shrink-0">{p2Info.weapon}</span>
-              </div>
+                    {/* Fighting Style, Short Description & Combat Stats */}
+                    <div className="space-y-2 border-t border-[#0D0D0F]/20 pt-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-mono-tabular font-bold text-[#0D0D0F] truncate">
+                          {panel.info.styleTags.join(' · ')}
+                        </span>
+                        <WeaponSilhouetteSvg
+                          weaponType={panel.info.weaponType}
+                          className="w-16 h-4 shrink-0"
+                        />
+                      </div>
 
-              <div className="relative w-full h-[clamp(170px,28vh,290px)] flex items-center justify-center">
-                <LiveFighterCanvas
-                  fighterId={p2Id}
-                  facing={-1}
-                  accentColor="#1E40AF"
-                  previewStrikeKey={p2StrikeTick}
-                />
-              </div>
-            </section>
+                      <p className="text-[11px] leading-snug text-[#0D0D0F]/80 line-clamp-2 min-h-[28px]">
+                        {panel.info.description}
+                      </p>
+
+                      <div className="grid grid-cols-4 gap-2 pt-1 font-mono-tabular text-[10px]">
+                        {(
+                          [
+                            { label: 'STR', val: panel.info.stats.strength },
+                            { label: 'DEX', val: panel.info.stats.dexterity },
+                            { label: 'DEF', val: panel.info.stats.defense },
+                            { label: 'SPD', val: panel.info.stats.speed },
+                          ] as const
+                        ).map((st) => (
+                          <div key={st.label}>
+                            <div className="flex items-center justify-between text-[#0D0D0F]/75 font-bold mb-0.5">
+                              <span>{st.label}</span>
+                              <span className="text-[#0D0D0F]">{st.val}</span>
+                            </div>
+                            <div className="h-1.5 bg-[#D6CFC2] border border-[#0D0D0F]/25 overflow-hidden">
+                              <div
+                                className="h-full"
+                                style={{
+                                  width: `${st.val * 10}%`,
+                                  backgroundColor: panel.accent,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </section>
+
+                  {panelIdx === 0 && (
+                    <div className="lg:col-span-1 flex flex-col items-center justify-center py-1">
+                      <div className="bg-[#0D0D0F] text-[#EFECE4] font-display font-extrabold italic text-3xl px-4 py-1 -rotate-6 clip-manga-blade shadow-[3px_3px_0px_#C8232C]">
+                        VS
+                      </div>
+                    </div>
+                  )}
+                </React.Fragment>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pb-3">
@@ -1000,6 +1134,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   key={f.id}
                   type="button"
                   onClick={() => {
+                    menuAtmosphere.pulse('select', { nx: 0.35, ny: 0.55, accentColor: '#C8232C' });
                     setCodexFighterId(f.id);
                     setCodexStrikeTick((t) => t + 1);
                   }}
@@ -1048,7 +1183,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     onClick={() => setCodexStrikeTick((t) => t + 1)}
                     className="px-2.5 py-0.5 text-xs font-mono-tabular font-bold border border-[#0D0D0F]/35 bg-[#FAF7F0] text-[#0D0D0F] hover:bg-[#C8232C] hover:text-[#FAF7F0] cursor-pointer"
                   >
-                    Strike
+                    Showcase
                   </button>
                   <button
                     type="button"
@@ -1663,7 +1798,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <>
                     <button
                       type="button"
-                      onClick={() => onSelectStage(inspectedStage.id)}
+                      onClick={() => {
+                        menuAtmosphere.pulse('select', {
+                          nx: 0.65,
+                          ny: 0.5,
+                          accentColor: inspectedStage.accentColor,
+                        });
+                        onSelectStage(inspectedStage.id);
+                      }}
                       className={`flex-1 py-2.5 px-4 font-display font-extrabold italic text-xl clip-manga-blade cursor-pointer whitespace-nowrap ${
                         selectedStageId === inspectedStage.id
                           ? 'bg-[#0D0D0F] text-[#FAF7F0]'
@@ -1675,6 +1817,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        menuAtmosphere.pulse('select', {
+                          nx: 0.65,
+                          ny: 0.5,
+                          accentColor: inspectedStage.accentColor,
+                        });
                         onSelectStage(inspectedStage.id);
                         setSection('SELECT');
                       }}

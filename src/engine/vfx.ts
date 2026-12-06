@@ -586,8 +586,40 @@ export function drawExtendedVfxParticle(ctx: CanvasRenderingContext2D, p: InkPar
   }
 }
 
-export function getSuperBannerAccent(id: FighterId): { primary: string; secondary: string; bgAlpha: string } {
-  switch (id) {
+export function getSuperBannerAccent(
+  id: FighterId,
+  customSpec?: { weaponType?: string; accentColor?: string } | null
+): { primary: string; secondary: string; bgAlpha: string } {
+  let effectiveId = id;
+  if (id === 'custom' && customSpec?.weaponType) {
+    switch (customSpec.weaponType) {
+      case 'scythe':
+        effectiveId = 'grimveil';
+        break;
+      case 'naginata':
+        effectiveId = 'onikaze';
+        break;
+      case 'odachi':
+        effectiveId = 'kagero';
+        break;
+      case 'cards':
+        effectiveId = 'kard';
+        break;
+      case 'gauntlets':
+        effectiveId = 'ignis';
+        break;
+      case 'gun':
+        effectiveId = 'caliber';
+        break;
+      case 'sledge':
+        effectiveId = 'sledge';
+        break;
+      default:
+        effectiveId = 'kuroblade';
+        break;
+    }
+  }
+  switch (effectiveId) {
     case 'kuroblade':
       return { primary: '#C8232C', secondary: '#FAF7F0', bgAlpha: 'rgba(13, 13, 15, 0.88)' };
     case 'onikaze':
@@ -605,6 +637,10 @@ export function getSuperBannerAccent(id: FighterId): { primary: string; secondar
     case 'kard':
       return { primary: '#C8232C', secondary: '#F59E0B', bgAlpha: 'rgba(16, 12, 16, 0.86)' };
     default:
-      return { primary: '#C8232C', secondary: '#FAF7F0', bgAlpha: 'rgba(13, 13, 15, 0.86)' };
+      return {
+        primary: customSpec?.accentColor ?? '#C8232C',
+        secondary: '#FAF7F0',
+        bgAlpha: 'rgba(13, 13, 15, 0.86)',
+      };
   }
 }
